@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <WTIO_Settings_Category>WTIO — единое исправление сенсорного ввода</WTIO_Settings_Category>
+  <WTIO_Settings_Checkbox>Исправление флажков</WTIO_Settings_Checkbox>
+  <WTIO_Settings_IME>Экспериментальное восстановление текста IME (нужен перезапуск)</WTIO_Settings_IME>
+  <WTIO_Settings_Tooltip>Подавление подсказок</WTIO_Settings_Tooltip>
+  <WTIO_Settings_TouchUi>Защита сенсорного интерфейса от проникновения ввода</WTIO_Settings_TouchUi>
+  <WTIO_Settings_MenuPlacement>Размещение сенсорных меню и защита от автозакрытия</WTIO_Settings_MenuPlacement>
+  <WTIO_Settings_Gesture>Мультитач / восстановление указателя</WTIO_Settings_Gesture>
+  <WTIO_Settings_Developer>Инструменты разработчика</WTIO_Settings_Developer>
+  <WTIO_Settings_DoubleTap>Двойное нажатие по постройкам</WTIO_Settings_DoubleTap>
+  <WTIO_Settings_MouseRelease>Старое освобождение кнопок мыши</WTIO_Settings_MouseRelease>
+  <WTIO_Settings_PrecisePick>Точный выбор объектов</WTIO_Settings_PrecisePick>
+  <WTIO_Settings_Lifecycle>Старое восстановление жизненного цикла</WTIO_Settings_Lifecycle>
+  <WTIO_Settings_Logging>Запись диагностического журнала (по умолчанию выкл.)</WTIO_Settings_Logging>
+  <WTIO_Settings_On>Вкл</WTIO_Settings_On>
+  <WTIO_Settings_Off>Выкл</WTIO_Settings_Off>
+  <WTIO_Settings_Unavailable>Н/Д</WTIO_Settings_Unavailable>
+  <WTIO_Settings_Footer>Восстановление текста IME вступает в силу после перезапуска игры, остальные переключатели — сразу. Диагностический журнал по умолчанию отключён; каждый файл ограничен 1 МБ и ротируется. «Н/Д» означает, что в этой версии игры больше нет соответствующего устаревшего хука; в Waylith 0.0.47 InputSystem сбрасывается при потере фокуса.</WTIO_Settings_Footer>
+</LanguageData>

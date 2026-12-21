@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ModMetaData>
+  <name>WTIO Unified Touch Fix</name>
+  <author>SleepSheepQwQ (original AgentTouchFix; WTIO adaptation)</author>
+  <packageId>sleepsheep.waylith.wtio</packageId>
+  <modVersion>1.28.0</modVersion>
+  <supportedVersions>
+    <li>1.7</li>
+  </supportedVersions>
+  <description>Unified runtime touch fixes for RimWorld 1.7 on Waylith 0.0.62. Fixes pickerBounds staleness (bottom touch swallowed after gravship landing), nativeTarget stale IsTargeting (gesture routing chaos), and EdgeScreenScroll forced-false (setting untoggleable). Includes all prior 0.0.47 fixes: developer-tool touch input, touch-UI click-through protection, context-menu placement, tooltip and cursor release, exact selection, checkbox and optional IME recovery. Experimental IME and diagnostic file logging are disabled by default. Disable original AgentTouchFix and standalone WTIO modules before use.</description>
+</ModMetaData>

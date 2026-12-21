@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>WTIOUnifiedTouchFix</AssemblyName>
+    <RootNamespace>AgentTouchFix</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Version>1.28.0</Version>
+    <!-- diagnostic build identifier: shown in the bootstrap log line, never in AssemblyVersion -->
+    <InformationalVersion>1.28.0-waylith-0.0.62</InformationalVersion>
+    <AssemblyVersion>1.28.0.0</AssemblyVersion>
+    <FileVersion>1.28.0.0</FileVersion>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <DebugType>none</DebugType>
+    <Deterministic>true</Deterministic>
+    <!-- .NET 8+ appends "+<git sha>" to AssemblyInformationalVersion, which made every commit
+         produce a different DLL (same size, different bytes) and invalidated the hashes recorded
+         in BUILD.md. The binary must depend on the source only. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Optimize>true</Optimize>
+    <!-- referenced game assemblies are net10.0 too, they just carry no reference assembly -->
+    <NoWarn>$(NoWarn);CS1701;CS1702;MSB3277;MSB3245</NoWarn>
+  </PropertyGroup>
+  <PropertyGroup>
+    <ReferenceDir Condition="'$(ReferenceDir)' == ''">$(MSBuildThisFileDirectory)..\dlls</ReferenceDir>
+  </PropertyGroup>
+
+  <!-- Reference assemblies are NOT shipped; the game loads them itself. -->
+  <ItemGroup>
+    <Reference Include="UnityStubs">
+      <HintPath>$(ReferenceDir)\UnityStubs.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(ReferenceDir)\Assembly-CSharp.dll</HintPath>
+      <Private>false</Private>
+      <SpecificVersion>false</SpecificVersion>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(ReferenceDir)\0Harmony.dll</HintPath>
+      <Private>false</Private>
+      <SpecificVersion>false</SpecificVersion>
+    </Reference>
+  </ItemGroup>
+
+  <PropertyGroup>
+    <IncludeIME Condition="'$(IncludeIME)' == ''">true</IncludeIME>
+    <DefineConstants Condition="'$(IncludeIME)' == 'true'">$(DefineConstants);WTIO_IME</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(IncludeIME)' != 'true'">
+    <Compile Remove="Source/TextInputPatches.cs" />
+  </ItemGroup>
+</Project>

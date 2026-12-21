@@ -1,0 +1,9 @@
+# iconpipe build output (SHAs, .rgba, PPM renders, reports)
+build/
+# dotnet build output (flowb and friends)
+**/bin/
+**/obj/
+res/out/
+# headless CI: the assembled game directory and run logs are produced there, never committed
+run/
+out/

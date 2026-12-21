@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <WTIO_Settings_Category>WTIO 统一触控修复</WTIO_Settings_Category>
+  <WTIO_Settings_Checkbox>复选框交互修复</WTIO_Settings_Checkbox>
+  <WTIO_Settings_IME>实验性输入法文本恢复（需重启）</WTIO_Settings_IME>
+  <WTIO_Settings_Tooltip>提示框抑制</WTIO_Settings_Tooltip>
+  <WTIO_Settings_TouchUi>触控界面防穿透</WTIO_Settings_TouchUi>
+  <WTIO_Settings_MenuPlacement>触控菜单定位与防误关闭</WTIO_Settings_MenuPlacement>
+  <WTIO_Settings_Gesture>多指手势 / 指针恢复</WTIO_Settings_Gesture>
+  <WTIO_Settings_Developer>开发者工具触控</WTIO_Settings_Developer>
+  <WTIO_Settings_DoubleTap>建筑双击选择</WTIO_Settings_DoubleTap>
+  <WTIO_Settings_MouseRelease>旧版鼠标按键释放</WTIO_Settings_MouseRelease>
+  <WTIO_Settings_PrecisePick>精确实体选择</WTIO_Settings_PrecisePick>
+  <WTIO_Settings_Lifecycle>旧版输入生命周期恢复</WTIO_Settings_Lifecycle>
+  <WTIO_Settings_Logging>写入诊断日志（默认关闭）</WTIO_Settings_Logging>
+  <WTIO_Settings_On>开</WTIO_Settings_On>
+  <WTIO_Settings_Off>关</WTIO_Settings_Off>
+  <WTIO_Settings_Unavailable>不可用</WTIO_Settings_Unavailable>
+  <WTIO_Settings_Footer>输入法文本恢复需要重启游戏后生效，其余开关会立即生效。诊断日志默认关闭，开启后每份日志最多 1 MB 并自动轮转。“不可用”表示当前游戏版本已不存在对应的旧版入口；Waylith 0.0.47 会在失焦时由上游重置 InputSystem。</WTIO_Settings_Footer>
+</LanguageData>

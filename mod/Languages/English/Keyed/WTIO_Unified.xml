@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <WTIO_Settings_Category>WTIO Unified Touch Fix</WTIO_Settings_Category>
+  <WTIO_Settings_Checkbox>Checkbox interaction fix</WTIO_Settings_Checkbox>
+  <WTIO_Settings_IME>Experimental IME text recovery (restart required)</WTIO_Settings_IME>
+  <WTIO_Settings_Tooltip>Tooltip suppression</WTIO_Settings_Tooltip>
+  <WTIO_Settings_TouchUi>Touch UI click-through protection</WTIO_Settings_TouchUi>
+  <WTIO_Settings_MenuPlacement>Touch menu placement and stable opening</WTIO_Settings_MenuPlacement>
+  <WTIO_Settings_Gesture>Multi-touch / pointer recovery</WTIO_Settings_Gesture>
+  <WTIO_Settings_Developer>Developer tool touch input</WTIO_Settings_Developer>
+  <WTIO_Settings_DoubleTap>Building double-tap selection</WTIO_Settings_DoubleTap>
+  <WTIO_Settings_MouseRelease>Legacy mouse button release</WTIO_Settings_MouseRelease>
+  <WTIO_Settings_PrecisePick>Precise entity selection</WTIO_Settings_PrecisePick>
+  <WTIO_Settings_Lifecycle>Legacy input lifecycle recovery</WTIO_Settings_Lifecycle>
+  <WTIO_Settings_Logging>Diagnostic file logging (off by default)</WTIO_Settings_Logging>
+  <WTIO_Settings_On>ON</WTIO_Settings_On>
+  <WTIO_Settings_Off>OFF</WTIO_Settings_Off>
+  <WTIO_Settings_Unavailable>N/A</WTIO_Settings_Unavailable>
+  <WTIO_Settings_Footer>IME text recovery takes effect after restarting the game; other switches apply immediately. Diagnostic logging is off by default and rotates each log at 1 MB. “N/A” means this game build no longer exposes that legacy hook; Waylith 0.0.47 resets InputSystem on focus loss upstream.</WTIO_Settings_Footer>
+</LanguageData>

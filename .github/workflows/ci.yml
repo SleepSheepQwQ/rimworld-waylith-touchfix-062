@@ -1,0 +1,357 @@
+name: ci
+
+# Fast, always-on CI for the shipped code. Consolidated from the former build-mod,
+# build-devtools, host, togglefix, toggledrag, widgetdedupe and guibuttonsim workflows.
+# Five independent jobs; each fails soft on its own so one broken area never hides the others.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'mod/**'
+      - 'devtools/**'
+      - 'tests/**'
+      - 'host/**'
+      - 'ci/**'
+      - 'dlls/**'
+      - '.github/workflows/ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-mod:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: enable swap (avoid OOM on IL analysis of 15MB Assembly-CSharp)
+        run: |
+          sudo fallocate -l 4G /swapfile 2>/dev/null || true
+          sudo chmod 600 /swapfile 2>/dev/null || true
+          sudo mkswap /swapfile 2>/dev/null || true
+          sudo swapon /swapfile 2>/dev/null || true
+          free -h
+
+      # DLLs are fetched from the released rimworld-waylith-dlls repo (v0.0.62),
+      # not committed here, so cloning this repo stays cheap.
+      - name: Restore DLL cache
+        uses: actions/cache@v4
+        with:
+          path: dlls
+          key: dlls-v0.0.62
+          restore-keys: dlls-v0.0.62-
+      - name: Fetch runtime DLLs from release (only missing ones)
+        run: bash ci/fetch-dlls.sh v0.0.62
+
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      # Proves the MouseMapPosition/ToggleInvisibleDraggable/Candidates generic-prefix shape
+      # works: Harmony accepts a patch method closed over the target's real type, so the mod
+      # carries zero compile-time UnityEngine references.
+      - name: Harmony generic-prefix probe
+        run: dotnet run --project tests/HarmonyProbe/HarmonyProbe.csproj -c Release
+
+      - name: Build WTIO Unified Touch Fix
+        run: dotnet build mod/AgentTouchFix.csproj -c Release -v minimal
+
+      - name: Stage mod folder
+        run: |
+          set -euo pipefail
+          OUT=dist/WTIOUnifiedTouchFix
+          rm -rf dist
+          mkdir -p "$OUT/Assemblies" "$OUT/About" "$OUT/Languages"
+          cp mod/About.xml "$OUT/About/About.xml"
+          cp mod/bin/Release/WTIOUnifiedTouchFix.dll "$OUT/Assemblies/WTIOUnifiedTouchFix.dll"
+          cp -R mod/Languages/. "$OUT/Languages/"
+          if ls "$OUT/Assemblies" | grep -qiE 'Assembly-CSharp|RwHost|PortUI|0Harmony'; then
+            echo "ERROR: vanilla/game assembly staged into the mod"; exit 1
+          fi
+          ls -lR "$OUT"
+
+      - name: Verify localization keys
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          langs = ("English", "ChineseSimplified", "Russian")
+          root = Path("dist/WTIOUnifiedTouchFix/Languages")
+          sets = {}
+          for lang in langs:
+              path = root / lang / "Keyed" / "WTIO_Unified.xml"
+              if not path.is_file():
+                  raise SystemExit(f"ERROR: missing translation file: {path}")
+              entries = {node.tag: (node.text or "").strip() for node in ET.parse(path).getroot()}
+              if not entries or any(not value for value in entries.values()):
+                  raise SystemExit(f"ERROR: empty localization value in {path}")
+              sets[lang] = set(entries)
+          if len({frozenset(keys) for keys in sets.values()}) != 1:
+              raise SystemExit(f"ERROR: localization key mismatch: {sets}")
+          print("localization keys:", len(sets[langs[0]]), "keys in", len(langs), "languages")
+          PY
+
+      - name: Zip mod
+        run: |
+          set -euo pipefail
+          cd dist
+          zip -r9 WTIOUnifiedTouchFix.zip WTIOUnifiedTouchFix
+          unzip -l WTIOUnifiedTouchFix.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WTIOUnifiedTouchFix
+          path: dist/WTIOUnifiedTouchFix.zip
+          if-no-files-found: error
+
+      - name: Verify references, governor absence and switches
+        run: |
+          set -euo pipefail
+          DLL=dist/WTIOUnifiedTouchFix/Assemblies/WTIOUnifiedTouchFix.dll
+
+          # UnityEngine is allowed: the settings UI (TouchFixSettingsMod) uses
+          # UnityEngine.Rect + Verse.Widgets. Game-specific assemblies below stay blocked.
+          for bad in PortUI RwHost Mono.Android Waylith Microsoft.Maui; do
+            if strings -a "$DLL" | grep -qx "$bad"; then
+              echo "ERROR: mod DLL carries an assembly reference to $bad"; exit 1
+            fi
+          done
+          strings -el "$DLL" | grep -q 'TouchGestureEngine pinned via TouchControls.engine' \
+            || { echo "ERROR: engine pin marker missing from the DLL"; exit 1; }
+          strings -el "$DLL" | grep -q 'WTIO Unified Touch Fix' \
+            || { echo "ERROR: WTIO identity marker missing from the DLL"; exit 1; }
+          strings -el "$DLL" | grep -q 'Ports1de.TouchGestureEngine' \
+            || { echo "ERROR: engine patch target literal missing from the DLL"; exit 1; }
+          # v11: 0.0.47 touch layer was re-pointed at PortUI's new entry points. Assert the
+          # new target literals are referenced so a regression can't silently drop them.
+          for t in PortUI.MobileTouchInput PortUI.MobileSelectionController Ports1de.TouchSignal \
+                   Ports1de.TouchGestureEngine.SecondUp Ports1de.TouchGestureEngine.Move \
+                   Ports1de.TouchGestureEngine.Up Ports1de.TouchGestureEngine.Down \
+                   Ports1de.TouchGestureEngine.Cancel UnityEngine.InputSystem.InputSystem; do
+            strings -el "$DLL" | grep -q "$t" \
+              || { echo "ERROR: touch-layer patch target '$t' missing from the DLL"; exit 1; }
+          done
+          for lit in 'Ports1de.TouchSignal resolved' 'cursor park backend:'; do
+            strings -el "$DLL" | grep -q "$lit" \
+              || { echo "ERROR: 0.0.47 runtime marker '$lit' missing from the DLL"; exit 1; }
+          done
+          for t in Verse.WindowStack.WindowStackOnGUI Verse.FloatMenu.SetInitialSizeAndPosition \
+                   Verse.FloatMenu.DoWindowContents Verse.FloatMenu.PreOptionChosen \
+                   PortUI.MobileTouchInput.Process; do
+            strings -el "$DLL" | grep -q "$t" \
+              || { echo "ERROR: context-menu patch target '$t' missing from the DLL"; exit 1; }
+          done
+          strings -el "$DLL" | grep -q 'touch UI owns gesture' \
+            || { echo "ERROR: touch UI guard marker missing from the DLL"; exit 1; }
+          for lit in WTIO_Settings_Category WTIO_Settings_Checkbox WTIO_Settings_IME \
+                     WTIO_Settings_Tooltip WTIO_Settings_TouchUi WTIO_Settings_MenuPlacement \
+                     WTIO_Settings_Gesture WTIO_Settings_Developer \
+                     WTIO_Settings_DoubleTap WTIO_Settings_MouseRelease WTIO_Settings_PrecisePick \
+                     WTIO_Settings_Lifecycle WTIO_Settings_Logging WTIO_Settings_On WTIO_Settings_Off \
+                     WTIO_Settings_Unavailable WTIO_Settings_Footer; do
+            strings -el "$DLL" | grep -qx "$lit" \
+              || { echo "ERROR: localization key '$lit' missing from the DLL"; exit 1; }
+          done
+          for lit in 'diagnostic logging ON' 'enabled from Mod settings' \
+                     'diagnosticLoggingEnabled'; do
+            strings -el "$DLL" | grep -q "$lit" \
+              || { echo "ERROR: diagnostic logging marker '$lit' missing from the DLL"; exit 1; }
+          done
+          echo "reference check OK"
+
+          if [ -e mod/Source/GovernorPatches.cs ]; then
+            echo "ERROR: mod/Source/GovernorPatches.cs is back"; exit 1
+          fi
+          if grep -rn 'GovernorPatches' mod/Source; then
+            echo "ERROR: mod/Source still references GovernorPatches"; exit 1
+          fi
+          for bad in AndroidMemoryAndGcGovernor GameBoundary RenderBoundary OnTrimMemory \
+                     RequestMemoryTrim PushTexture TextureCacheStore renderTrim GovernorPatches; do
+            if strings -a "$DLL" | grep -q "$bad" || strings -el "$DLL" | grep -q "$bad"; then
+              echo "ERROR: mod DLL carries '$bad' - a memory/texture patch is still installed"; exit 1
+            fi
+          done
+          echo "no governor / texture patch: OK"
+
+          for lit in 'agenttouchfix.tips' 'tips mode=' 'agenttouchfix.snap' 'agenttouchfix.pick' \
+                     'pick mode=' 'pick mode=exact skipped-radius='; do
+            strings -el "$DLL" | grep -q "$lit" \
+              || { echo "ERROR: switch literal '$lit' missing from the DLL"; exit 1; }
+          done
+          echo "input-only build: texture/render probe literals are no longer required"
+
+      - name: Report dll size
+        run: stat -c '%n %s bytes' dist/WTIOUnifiedTouchFix/Assemblies/WTIOUnifiedTouchFix.dll
+
+  contract-0047:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: enable swap (IL decompile evidence for Assembly-CSharp)
+        run: |
+          sudo fallocate -l 4G /swapfile 2>/dev/null || true
+          sudo chmod 600 /swapfile 2>/dev/null || true
+          sudo mkswap /swapfile 2>/dev/null || true
+          sudo swapon /swapfile 2>/dev/null || true
+          free -h
+
+      - name: Restore DLL cache
+        uses: actions/cache@v4
+        with:
+          path: dlls
+          key: dlls-v0.0.62
+          restore-keys: dlls-v0.0.62-
+      - name: Fetch runtime DLLs from release
+        run: bash ci/fetch-dlls.sh v0.0.62
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install ilspycmd
+        run: dotnet tool install --tool-path "$PWD/.tools" ilspycmd --version 11.2.0.10050
+      - name: Verify 0.0.47 input-layer contracts
+        run: bash ci/check-contract-0047.sh "$PWD"
+      - name: Upload contract evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: contract-0047
+          path: out/contract/
+          if-no-files-found: warn
+
+  build-devtools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: enable swap
+        run: |
+          sudo fallocate -l 4G /swapfile 2>/dev/null || true
+          sudo chmod 600 /swapfile 2>/dev/null || true
+          sudo mkswap /swapfile 2>/dev/null || true
+          sudo swapon /swapfile 2>/dev/null || true
+          free -h
+
+      - name: Restore DLL cache
+        uses: actions/cache@v4
+        with:
+          path: dlls
+          key: dlls-v0.0.62
+          restore-keys: dlls-v0.0.62-
+      - name: Fetch runtime DLLs from release (only missing ones)
+        run: bash ci/fetch-dlls.sh v0.0.62
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Unit tests (snap policy)
+        run: dotnet test devtools/tests/SnapPolicy/SnapPolicy.csproj -c Release -v minimal
+
+      - name: Build AgentDevTools
+        run: dotnet build devtools/AgentDevTools.csproj -c Release -v minimal
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          DLL=$(find devtools/bin/Release -name AgentDevTools.dll | head -1)
+          test -n "$DLL" || { echo "AgentDevTools.dll not found"; exit 1; }
+          mkdir -p dist/AgentDevTools/About dist/AgentDevTools/Assemblies
+          cp devtools/mod/About/About.xml dist/AgentDevTools/About/
+          cp "$DLL" dist/AgentDevTools/Assemblies/
+          python3 - <<'PY'
+          import zipfile, os
+          with zipfile.ZipFile("AgentDevTools.zip","w",zipfile.ZIP_DEFLATED) as z:
+              for root,_,files in os.walk("dist/AgentDevTools"):
+                  for f in files:
+                      p=os.path.join(root,f)
+                      z.write(p, os.path.relpath(p,"dist").replace(os.sep,"/"))
+          print("zip bytes", os.path.getsize("AgentDevTools.zip"))
+          PY
+          stat -c '%n %s bytes' dist/AgentDevTools/Assemblies/AgentDevTools.dll
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AgentDevTools
+          path: AgentDevTools.zip
+
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      # Pure-logic probes, no game / Harmony / device: the checkbox snap-back fix is settled by
+      # the faithful GUI.Button simulation (guibuttonsim), and the drag/snap-back/multi-widget
+      # behaviour is covered by the togglefix / toggledrag / widgetdedupe logic tests.
+      - name: Touch UI ownership policy test
+        run: dotnet run --project ci/touchui/TouchUiPolicyTest.csproj -c Release
+
+      - name: GUI.Button state-machine simulation (checkbox snap-back)
+        run: dotnet run --project ci/guibuttonsim/guibuttonsim.csproj -c Release
+
+      - name: ToggleFixLogic unit test
+        run: dotnet run --project ci/togglefix/ToggleFixTest.csproj -c Release
+
+      - name: ToggleDrag probe (drag + snap-back + multi-widget steal)
+        run: dotnet run --project ci/toggledrag/ToggleDragProbe.csproj -c Release
+
+      - name: WidgetDedupe probe
+        run: dotnet run --project ci/widgetdedupe/WidgetDedupeProbe.csproj -c Release
+
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: enable swap (avoid OOM on IL analysis of 15MB Assembly-CSharp)
+        run: |
+          sudo fallocate -l 4G /swapfile 2>/dev/null || true
+          sudo chmod 600 /swapfile 2>/dev/null || true
+          sudo mkswap /swapfile 2>/dev/null || true
+          sudo swapon /swapfile 2>/dev/null || true
+          free -h
+
+      # DLLs are fetched from the released rimworld-waylith-dlls repo (v0.0.62),
+      # not committed here, so cloning this repo stays cheap.
+      - name: Restore DLL cache
+        uses: actions/cache@v4
+        with:
+          path: dlls
+          key: dlls-v0.0.62
+          restore-keys: dlls-v0.0.62-
+      - name: Fetch runtime DLLs from release (only missing ones)
+        run: bash ci/fetch-dlls.sh v0.0.62
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: build the metadata harness
+        run: dotnet build host/Host.csproj -c Release
+      - name: run the static assertions (exit code is the result)
+        run: |
+          set -o pipefail
+          dotnet run --project host/Host.csproj -c Release --no-build -- "$PWD/dlls" | tee host-assertions.log
+      - name: publish the conclusions to the step summary
+        if: always()
+        run: |
+          {
+            echo '### host static assertions'
+            echo '```'
+            grep -E '^\[SUMMARY\]|^RESULT:|^\[PASS\]|\[FAIL\]|\[INFO\]|\[FINDING\]|\[HIT\]|\[REL\]|\[SELFTEST\]|\[OK\]|\[BROKEN\]' host-assertions.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: upload the full log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-assertions-log
+          path: host-assertions.log
