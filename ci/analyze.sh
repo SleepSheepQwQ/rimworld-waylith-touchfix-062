@@ -10,14 +10,16 @@ ILSPY="$HOME/.dotnet/tools/ilspycmd"
 echo "Installing ilspycmd ${ILSPY_VERSION}..."
 dotnet tool install --global ilspycmd --version "${ILSPY_VERSION}"
 
+declare -A OUTDIR=([0.0.58]=058 [0.0.62]=062)
+
 for VER in 0.0.58 0.0.62; do
-  OUT="out/${VER}"
+  OUT="out/${OUTDIR[$VER]}"
   rm -rf "${OUT}"
   mkdir -p "${OUT}"
   for DLL in "dlls/${VER}"/*.dll; do
     NAME="$(basename "${DLL}" .dll)"
     echo "Decompiling ${DLL} -> ${OUT}/${NAME}"
-    "${ILSPY}" -p -o "${OUT}/${NAME}" "${DLL}"
+    "${ILSPY}" -o "${OUT}/${NAME}" "${DLL}"
   done
 done
 
