@@ -17,7 +17,7 @@ for VER in 0.0.58 0.0.62; do
   for DLL in "dlls/${VER}"/*.dll; do
     NAME="$(basename "${DLL}" .dll)"
     echo "Decompiling ${DLL} -> ${OUT}/${NAME}"
-    "${ILSPY}" decompile --outputdir "${OUT}/${NAME}" "${DLL}"
+    "${ILSPY}" -p -o "${OUT}/${NAME}" "${DLL}"
   done
 done
 
