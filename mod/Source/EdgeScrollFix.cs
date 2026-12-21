@@ -78,17 +78,12 @@ namespace AgentTouchFix
         {
             try
             {
-                Type mti = Refl.TPrefer("PortUI", "PortUI.MobileTouchInput");
-                if (mti == null) return;
-                FieldInfo fi = Refl.F(mti, "nativeTarget");
+                FieldInfo fi = GetNativeTargetField();
                 if (fi == null) return;
                 bool stale = (bool)fi.GetValue(null);
                 if (!stale) return;
 
-                MapInterface mapUI = Find.MapUI;
-                Targeter targeter = mapUI != null ? mapUI.targeter : null;
-                bool actuallyTargeting = targeter != null && targeter.IsTargeting;
-                if (!actuallyTargeting)
+                if (!IsActuallyTargeting())
                 {
                     fi.SetValue(null, false);
                     Refl.Info("nativeTarget cleared (stale targeter state)");
@@ -111,22 +106,44 @@ namespace AgentTouchFix
         {
             try
             {
-                Type mti = Refl.TPrefer("PortUI", "PortUI.MobileTouchInput");
-                if (mti == null) return;
-                FieldInfo fi = Refl.F(mti, "nativeTarget");
+                FieldInfo fi = GetNativeTargetField();
                 if (fi == null) return;
                 bool stale = (bool)fi.GetValue(null);
                 if (!stale) return;
 
-                MapInterface mapUI = Find.MapUI;
-                Targeter targeter = mapUI != null ? mapUI.targeter : null;
-                if (targeter == null || !targeter.IsTargeting)
+                if (!IsActuallyTargeting())
                 {
                     fi.SetValue(null, false);
                     Refl.Info("nativeTarget cleared in Enqueue (stale targeter state)");
                 }
             }
             catch { }
+        }
+
+        private static FieldInfo GetNativeTargetField()
+        {
+            Type mti = Refl.TPrefer("PortUI", "PortUI.MobileTouchInput");
+            if (mti == null) return null;
+            return Refl.F(mti, "nativeTarget");
+        }
+
+        private static bool IsActuallyTargeting()
+        {
+            try
+            {
+                object mapUI = Find.MapUI;
+                if (mapUI == null) return false;
+                FieldInfo targeterField = mapUI.GetType().GetField("targeter",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                if (targeterField == null) return false;
+                object targeter = targeterField.GetValue(mapUI);
+                if (targeter == null) return false;
+                PropertyInfo isTargeting = targeter.GetType().GetProperty("IsTargeting",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                if (isTargeting == null) return false;
+                return (bool)isTargeting.GetValue(targeter, null);
+            }
+            catch { return false; }
         }
 
         // -----------------------------------------------------------------------
