@@ -1,0 +1,45 @@
+name: Analyze
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Fetch DLLs
+        run: bash ci/fetch-dlls.sh
+
+      - name: Decompile and diff
+        run: bash ci/analyze.sh
+
+      - name: Upload decompile-058
+        uses: actions/upload-artifact@v4
+        with:
+          name: decompile-058
+          path: out/058
+
+      - name: Upload decompile-062
+        uses: actions/upload-artifact@v4
+        with:
+          name: decompile-062
+          path: out/062
+
+      - name: Upload diff-058-062
+        uses: actions/upload-artifact@v4
+        with:
+          name: diff-058-062
+          path: diff-058-062.txt
