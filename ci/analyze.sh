@@ -117,10 +117,17 @@ extract_type() {
   mkdir -p "${DEST}"
   local CS="${DEST}/${TYPE}.cs"
   rm -f "${CS}"
-  if "${ILSPY}" -t "${TYPE}" "${DLL}" >"${CS}" 2>/dev/null; then
+  local ERR="${DEST}/${TYPE}.extract.err"
+  if "${ILSPY}" -t "${TYPE}" "${DLL}" >"${CS}" 2>"${ERR}"; then
     if [ -s "${CS}" ]; then
+      rm -f "${ERR}"
       return 0
     fi
+  fi
+  echo "MISS: ${TYPE} not extracted from ${NAME}" >&2
+  if [ -s "${ERR}" ]; then
+    echo "---- ilspycmd stderr ----" >&2
+    sed 's/^/    /' "${ERR}" >&2
   fi
   rm -f "${CS}"
   return 1
@@ -167,8 +174,18 @@ decompile_types() {
         done
         shopt -u nullglob
       fi
-      if [ "${rc}" -ne 0 ] || [ "${NONEMPTY}" -eq 0 ]; then
+      if [ "${rc}" -eq 70 ]; then
+        if [ "${NONEMPTY}" -eq 1 ]; then
+          echo "WARN: ${DLL} decompiled with rc=70 (method errors); continuing" >&2
+        else
+          echo "ERROR: ${DLL} decompiled with rc=70 but produced no non-empty .cs" >&2
+          return 1
+        fi
+      elif [ "${rc}" -ne 0 ]; then
         echo "ERROR: full decompile of ${DLL} failed (rc=${rc})" >&2
+        return 1
+      elif [ "${NONEMPTY}" -eq 0 ]; then
+        echo "ERROR: ${DLL} decompiled with rc=0 but produced no non-empty .cs" >&2
         return 1
       fi
       COUNT=$((COUNT+1))

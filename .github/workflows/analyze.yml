@@ -146,6 +146,13 @@ jobs:
         with:
           name: decompile-062
           path: out/062
+      - name: Upload build log
+        if: steps.versions.outputs.include062 == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-062
+          path: out/062-build.log
+          if-no-files-found: warn
 
       - name: Upload diff-058-062
         if: steps.versions.outputs.include058 == 'true' && steps.versions.outputs.include062 == 'true'
