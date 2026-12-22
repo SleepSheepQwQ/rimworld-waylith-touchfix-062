@@ -18,10 +18,16 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   analyze:
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    env:
+      ILSPY_VERSION: '11.2.0.10050'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -31,10 +37,35 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - name: Restore ilspycmd cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.dotnet/tools
+          key: wtio-ilspy-${{ env.ILSPY_VERSION }}
+          restore-keys: wtio-ilspy-
+
+      - name: Restore DLLs 0.0.58
+        id: cache058
+        uses: actions/cache@v4
+        with:
+          path: dlls/0.0.58
+          key: wtio-dlls-v0.0.58
+          restore-keys: wtio-dlls-v0.0.58-
+
       - name: Fetch DLLs 0.0.58
+        if: steps.cache058.outputs.cache-hit != 'true'
         run: bash ci/fetch-dlls.sh v0.0.58 dlls/0.0.58
 
+      - name: Restore DLLs 0.0.62
+        id: cache062
+        uses: actions/cache@v4
+        with:
+          path: dlls/0.0.62
+          key: wtio-dlls-v0.0.62
+          restore-keys: wtio-dlls-v0.0.62-
+
       - name: Fetch DLLs 0.0.62
+        if: steps.cache062.outputs.cache-hit != 'true'
         run: bash ci/fetch-dlls.sh v0.0.62 dlls/0.0.62
 
       - name: Add 4G swap (avoid OOM on Assembly-CSharp decompile)
