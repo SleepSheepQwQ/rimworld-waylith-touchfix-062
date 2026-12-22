@@ -73,15 +73,25 @@ namespace AgentTouchFix
 
         internal static Type ResolveEngine()
         {
-            Type t = Refl.TPrefer("Ports1de", "Ports1de.TouchGestureEngine");
-            if (!_engineLogged) { _engineLogged = true; (t != null ? Refl.Info : Refl.Warn)("WTIO guard: engine " + (t != null ? "resolved" : "NOT resolved")); }
+            Type t = Refl.TPrefer("PortUI", "Ports1de.TouchGestureEngine");
+            if (!_engineLogged)
+            {
+                _engineLogged = true;
+                if (t != null) Refl.Info("WTIO guard: engine resolved");
+                else Refl.Warn("WTIO guard: engine NOT resolved");
+            }
             return t;
         }
 
         internal static Type ResolveMobileInput()
         {
             Type t = Refl.TPrefer("PortUI", "PortUI.MobileTouchInput");
-            if (!_mobileLogged) { _mobileLogged = true; (t != null ? Refl.Info : Refl.Warn)("WTIO guard: mobile input " + (t != null ? "resolved" : "NOT resolved")); }
+            if (!_mobileLogged)
+            {
+                _mobileLogged = true;
+                if (t != null) Refl.Info("WTIO guard: mobile input resolved");
+                else Refl.Warn("WTIO guard: mobile input NOT resolved");
+            }
             return t;
         }
 
@@ -246,7 +256,7 @@ namespace AgentTouchFix
 
         private static string TouchSignalName(int signal)
         {
-            Type t = Refl.TPrefer("Ports1de", "Ports1de.TouchSignal");
+            Type t = Refl.TPrefer("PortUI", "Ports1de.TouchSignal");
             if (t == null) return "";
             try { return Enum.GetName(t, signal); } catch { return ""; }
         }
