@@ -3,6 +3,10 @@ name: Analyze
 on:
   push:
     branches: [ main ]
+    paths:
+      - ci/analyze.sh
+      - ci/fetch-dlls.sh
+      - .github/workflows/analyze.yml
   workflow_dispatch:
 
 permissions:
