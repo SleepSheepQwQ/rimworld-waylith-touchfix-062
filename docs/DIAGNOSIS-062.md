@@ -42,13 +42,18 @@ All reflection-only (no PortUI / RwHost / UnityEngine compile-time dependency), 
 soft, Harmony ID prefix unchanged (`sleepsheep.waylith.wtio`).
 
 1. **Watchdog (default on)**
+   - **Precondition (both watchdogs): a finger must actually be gone.** 0.0.62 exposes no
+     pointer-count field, so the guard reads `UnityEngine.Input.touchCount` via reflection.
+     If that value cannot be resolved the watchdog **fails open and never acts** — a held
+     finger is never mistaken for a stuck state.
    - Postfix `PortUI.TouchGestureEngine.Advance(long)`: reads private `state`/`lastMove`
-     (reflection, `NonPublic`); if `state != Idle` and `time - lastMove > StuckMs`
-     (1500 ms), calls the public `Cancel()` so `DragEnd`/`ToolCancel` are emitted and the
-     engine returns to `Idle`.
-   - Postfix `PortUI.MobileTouchInput.Process(bool)`: if `drawingTool`/`blockedTool` have
-     been stuck for `> StuckMs`, clears them (+ `ready`) and calls
-     `ContextualActionToolbar.Cancel(deselect:false)`.
+     (reflection, `NonPublic`); only when `state != Idle`, `time - lastMove > StuckMs`
+     (1500 ms) **and** no finger is down, calls the public `Cancel()` so `DragEnd`/
+     `ToolCancel` are emitted and the engine returns to `Idle`.
+   - Postfix `PortUI.MobileTouchInput.Process(bool)`: only when `drawingTool`/`blockedTool`
+     have been stuck for `> StuckMs` **and** no finger is down, clears them (+ `ready`) and
+     calls `ContextualActionToolbar.Cancel(deselect:false)`. While a finger is down it only
+     refreshes the timestamp and never clears state.
 2. **ColdStartReset (default on)** — one-shot latch on the first frame after a new
    `MapInterface` instance: clears `Selector.dragBox.active`, cancels the toolbar and
    resets tool state. Equivalent to `MapInterface.Notify_SwitchedMap`'s reset minus the
@@ -66,6 +71,10 @@ soft, Harmony ID prefix unchanged (`sleepsheep.waylith.wtio`).
 - Mod setting **"pinch"** (default **off**) enables the pinch guard.
 - **Fallback:** turning "guard" off makes the mod behaviour identical to the unguarded
   build; the pinch guard is independently off by default. No other behaviour changes.
+- **Fail-open:** if the pointer count cannot be read, both watchdogs never act, so a
+  genuine stuck state is left for the user to clear manually rather than a live finger
+  being cut short. `StuckMs` stays 1500 ms because the no-finger gate already prevents
+  false positives on long holds.
 
 ## 5. Removed legacy code (0.0.47-era, user-authorized)
 
@@ -97,8 +106,9 @@ CI runs (see branch `fix/062-coldstart-guard`).
 
 - Confirm the spreading rectangle is gone after a cold start and after a release that
   lands in the UI zone.
-- Confirm a held drag longer than `StuckMs` (1500 ms) is not cut in normal play; tune
-  `StuckMs` if it is.
+- Confirm a held drag / long hold longer than `StuckMs` (1500 ms) is not cut, i.e. the
+  no-finger gate keeps the watchdog from firing while a finger is down; tune `StuckMs`
+  only if a genuinely stuck state with no finger is not recovered in time.
 - Confirm pinch-guard behaviour on hardware (currently a no-op until scale reaches the
   game).
 - Confirm the vertical→zoom throttle gap is real (the managed layer shows no throttle;

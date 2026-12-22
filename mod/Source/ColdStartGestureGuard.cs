@@ -19,10 +19,12 @@ namespace AgentTouchFix
     ///
     /// Three cooperating pieces, all reflection-only (no PortUI/RwHost/UnityEngine compile-time
     /// dependency), all fail soft:
-    ///   1. Watchdog (default on) - Postfix PortUI.TouchGestureEngine.Advance: if the engine is
-    ///      stuck in a non-Idle state for &gt; StuckMs, call its public Cancel(). Postfix
+    ///   1. Watchdog (default on) - both Postfixes only act when no finger is down
+    ///      (UnityEngine.Input.touchCount==0, read via reflection; fail-open if unresolvable).
+    ///      PortUI.TouchGestureEngine.Advance: if the engine is stuck in a non-Idle state for
+    ///      &gt; StuckMs with no finger, call its public Cancel(). Postfix
     ///      PortUI.MobileTouchInput.Process: if drawingTool/blockedTool have been stuck for
-    ///      &gt; StuckMs, clear them and end the toolbar.
+    ///      &gt; StuckMs with no finger, clear them and end the toolbar.
     ///   2. ColdStartReset (default on) - on the first frame after entering a new MapInterface,
     ///      clear Selector.dragBox, cancel the toolbar and reset tool state (one-shot latch, never
     ///      overwrites the camera position).
@@ -114,6 +116,37 @@ namespace AgentTouchFix
             try { return (long)f.GetValue(engine); } catch { return 0L; }
         }
 
+        // ---------------------------------------------------------------- pointer presence
+
+        // PortUI 0.0.62 exposes no pointer-count field (verified against the decompile), so the
+        // "is a finger still down?" test reads UnityEngine.Input.touchCount through reflection.
+        // -1 means "cannot tell" -> the watchdog fails open and never acts, so a held finger is
+        // never mistaken for a stuck state.
+        private static int _touchCountResolved;
+        private static PropertyInfo _pTouchCount;
+
+        private static int ReadTouchCount()
+        {
+            if (_touchCountResolved == 0) return -1;
+            if (_touchCountResolved == 1) goto ReadValue;
+            _touchCountResolved = 1;
+            try { _pTouchCount = Refl.Prop(Refl.T("UnityEngine.Input"), "touchCount"); }
+            catch { _touchCountResolved = 0; return -1; }
+            if (_pTouchCount == null) { _touchCountResolved = 0; return -1; }
+        ReadValue:
+            try { return (int)_pTouchCount.GetValue(null, null); }
+            catch { return -1; }
+        }
+
+        /// <summary>True only when no finger is down. False when a finger is down or when the
+        /// pointer count cannot be determined (fail-open: the watchdog then never acts).</summary>
+        private static bool NoFingersActive()
+        {
+            int tc = ReadTouchCount();
+            if (tc < 0) return false;   // undeterminable -> do not act
+            return tc == 0;
+        }
+
         private static void ClearToolbar()
         {
             try
@@ -149,7 +182,7 @@ namespace AgentTouchFix
 
         /// <summary>
         /// Postfix on PortUI.TouchGestureEngine.Advance(long). If the engine is stuck in a
-        /// non-Idle state for more than StuckMs with no movement, cancel it so DragEnd/ToolCancel
+        /// non-Idle state for more than StuckMs with no finger down, cancel it so DragEnd/ToolCancel
         /// are emitted and state returns to Idle.
         /// </summary>
         internal static void Advance_Postfix(object __instance, long time)
@@ -159,6 +192,7 @@ namespace AgentTouchFix
             {
                 if (__instance == null) return;
                 if (IsIdleState(__instance)) return;
+                if (!NoFingersActive()) return;   // a finger may still be down: never cancel
                 long lastMove = ReadLastMove(__instance);
                 if (time - lastMove < StuckMs) return;
                 MethodInfo cancel = Refl.M(Engine(), "Cancel");
@@ -205,6 +239,7 @@ namespace AgentTouchFix
                 return;
             }
             if (now - _toolSinceMs <= StuckMs) return;
+            if (!NoFingersActive()) return;   // a finger is still down: keep waiting, do not clear
 
             drawing.SetValue(null, false);
             blocked.SetValue(null, false);
@@ -212,7 +247,7 @@ namespace AgentTouchFix
             if (ready != null) ready.SetValue(null, false);
             ClearToolbar();
             _toolSinceMs = -100000L;
-            Refl.Info("touch watchdog: stuck drawingTool/blockedTool > " + StuckMs + "ms -> cleared");
+            Refl.Info("touch watchdog: stuck drawingTool/blockedTool > " + StuckMs + "ms with no finger -> cleared");
         }
 
         // ---------------------------------------------------------------- 2. cold start reset

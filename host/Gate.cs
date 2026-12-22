@@ -489,6 +489,21 @@ namespace Host
             return false;
         }
 
+
+        static bool HasProperty(Module m, string typeFullName, string propName)
+        {
+            foreach (var th in m.Md.TypeDefinitions)
+            {
+                if (typeFullName != null && m.TypeName(th) != typeFullName) continue;
+                var td = m.Md.GetTypeDefinition(th);
+                foreach (var ph in td.GetProperties())
+                {
+                    if (m.Md.GetString(m.Md.GetPropertyDefinition(ph).Name) == propName) return true;
+                }
+            }
+            return false;
+        }
+
         // ---------------------------------------------------------------- assert 4
 
         // The 0.0.62 guard patches bind to members that must exist in the real game DLL.
@@ -524,6 +539,12 @@ namespace Host
                 Console.WriteLine("  " + (found ? "[PASS]" : "[FAIL]") + " field " + c[1] + "." + c[2]);
                 if (!found) bad++;
             }
+            // The watchdog's "no finger down" source must exist in the real DLLs.
+            bool touchCountFound = false;
+            foreach (var m in Mods) if (HasProperty(m, "UnityEngine.Input", "touchCount")) { touchCountFound = true; break; }
+            Console.WriteLine("  " + (touchCountFound ? "[PASS]" : "[FAIL]") + " property UnityEngine.Input.touchCount");
+            if (!touchCountFound) bad++;
+
             LastGuardOk = bad == 0;
             return bad;
         }
