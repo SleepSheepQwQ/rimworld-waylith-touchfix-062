@@ -68,10 +68,16 @@ jobs:
               *)    include058=true; include062=true ;;
             esac
           fi
+          # Resolve the concrete version list to hand to analyze.sh
+          VLIST=""
+          [ "$include058" = "true" ] && VLIST="0.0.58 $VLIST"
+          [ "$include062" = "true" ] && VLIST="$VLIST 0.0.62"
+          VLIST="${VLIST# }"
           echo "include058=$include058" >> "$GITHUB_OUTPUT"
           echo "include062=$include062" >> "$GITHUB_OUTPUT"
           echo "versions=$V" >> "$GITHUB_OUTPUT"
           echo "types=$T" >> "$GITHUB_OUTPUT"
+          echo "versions_list=$VLIST" >> "$GITHUB_OUTPUT"
 
       - name: Restore ilspycmd cache
         uses: actions/cache@v4
@@ -124,6 +130,7 @@ jobs:
           FULL: ${{ inputs.full || 'false' }}
           VERSIONS: ${{ inputs.versions || 'both' }}
           TYPES: ${{ inputs.types || '' }}
+          VERSIONS_LIST: ${{ steps.versions.outputs.versions_list || '0.0.58 0.0.62' }}
         run: bash ci/analyze.sh
 
       - name: Upload decompile-058

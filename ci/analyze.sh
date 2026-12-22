@@ -17,14 +17,19 @@ declare -A OUTDIR=([0.0.58]=058 [0.0.62]=062)
 DEFAULT_DLLS=(PortUI ModCompatibility Waylith RimWorld UnityStubs 0Harmony AndroidCompat)
 
 # Select which versions to decompile. `versions` defaults to "both" so that
-# push-triggered runs keep the historical behavior.
+# push-triggered runs keep the historical behavior. The workflow may pass a
+# resolved `versions_list` (space separated) to force a subset (e.g. types mode).
 VERSIONS="${VERSIONS:-both}"
-case "${VERSIONS}" in
-  both) VERSIONS_LIST=(0.0.58 0.0.62) ;;
-  062)  VERSIONS_LIST=(0.0.62) ;;
-  058)  VERSIONS_LIST=(0.0.58) ;;
-  *)    VERSIONS_LIST=(0.0.58 0.0.62) ;;
-esac
+if [ -n "${VERSIONS_LIST:-}" ]; then
+  read -r -a VERSIONS_LIST <<< "${VERSIONS_LIST}"
+else
+  case "${VERSIONS}" in
+    both) VERSIONS_LIST=(0.0.58 0.0.62) ;;
+    062)  VERSIONS_LIST=(0.0.62) ;;
+    058)  VERSIONS_LIST=(0.0.58) ;;
+    *)    VERSIONS_LIST=(0.0.58 0.0.62) ;;
+  esac
+fi
 
 # types mode: comma-separated fully-qualified type names. When set, only the
 # selected type(s) are extracted from the 062 DLL set via `ilspycmd -t`.
@@ -121,6 +126,9 @@ extract_type() {
   return 1
 }
 
+# DLLs that are cheap enough to fully decompile even in types mode.
+TYPES_FULL_DLLS=(PortUI Waylith ModCompatibility RimWorld)
+
 decompile_types() {
   local VER="$1"
   local OUT
@@ -132,31 +140,61 @@ decompile_types() {
   local DLLS=(dlls/"${VER}"/*.dll)
   shopt -u nullglob
   if [ ${#DLLS[@]} -eq 0 ]; then
-    echo "ERROR: no DLLs found in dlls/${VER}" >&2
-    return 1
+    echo "SKIP ${VER}: no DLLs present (not fetched for this run)"
+    return 0
   fi
 
-  local TYPE DLL FOUND=0
   local INDEX="${OUT}/index.txt"
   : > "${INDEX}"
-  for TYPE in "${TYPE_LIST[@]}"; do
-    FOUND=0
-    for DLL in "${DLLS[@]}"; do
+
+  local DLL NAME ok a rc NONEMPTY CS COUNT=0
+  for DLL in "${DLLS[@]}"; do
+    NAME="$(basename "${DLL}" .dll)"
+    # cheap DLLs: full decompile
+    ok=0
+    for a in "${TYPES_FULL_DLLS[@]}"; do
+      if [ "${a}" = "${NAME}" ]; then ok=1; break; fi
+    done
+    if [ "${ok}" -eq 1 ]; then
+      echo "Full decompile ${DLL} -> ${OUT}/${NAME}"
+      rc=0
+      "${ILSPY}" -o "${OUT}/${NAME}" "${DLL}" || rc=$?
+      NONEMPTY=0
+      if [ -d "${OUT}/${NAME}" ]; then
+        shopt -s nullglob
+        for CS in "${OUT}/${NAME}"/*.cs; do
+          [ -s "${CS}" ] && NONEMPTY=1
+        done
+        shopt -u nullglob
+      fi
+      if [ "${rc}" -ne 0 ] || [ "${NONEMPTY}" -eq 0 ]; then
+        echo "ERROR: full decompile of ${DLL} failed (rc=${rc})" >&2
+        return 1
+      fi
+      COUNT=$((COUNT+1))
+      continue
+    fi
+
+    # Assembly-CSharp (and anything else): only extract requested types
+    local TYPE FOUND=0
+    for TYPE in "${TYPE_LIST[@]}"; do
       if extract_type "${DLL}" "${TYPE}" "${OUT}"; then
-        local CS
-        CS="out/${OUTDIR[$VER]}/$(basename "${DLL}" .dll)/${TYPE}.cs"
+        local CS="${OUT}/${NAME}/${TYPE}.cs"
         local LINES
         LINES=$(wc -l < "${CS}" 2>/dev/null || echo 0)
         echo "${TYPE} -> ${CS} (${LINES} lines)" >> "${INDEX}"
-        echo "OK: ${TYPE} from $(basename "${DLL}" .dll)"
+        echo "OK: ${TYPE} from ${NAME}"
         FOUND=1
-        break
       fi
     done
-    if [ "${FOUND}" -eq 0 ]; then
-      echo "WARN: type ${TYPE} not found in any DLL of ${VER}" >&2
+    if [ "${FOUND}" -eq 0 ] && [ "${NAME}" = "Assembly-CSharp" ]; then
+      echo "WARN: none of the requested types found in Assembly-CSharp" >&2
     fi
   done
+
+  if [ "${COUNT}" -eq 0 ]; then
+    echo "WARN: no full-decompile DLLs matched in ${VER}" >&2
+  fi
   echo "index written: ${INDEX}"
 }
 
