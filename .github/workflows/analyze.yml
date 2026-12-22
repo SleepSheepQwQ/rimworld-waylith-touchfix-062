@@ -8,6 +8,12 @@ on:
       - ci/fetch-dlls.sh
       - .github/workflows/analyze.yml
   workflow_dispatch:
+    inputs:
+      full:
+        description: 'Decompile Assembly-CSharp.dll (full analysis)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -15,6 +21,7 @@ permissions:
 jobs:
   analyze:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -44,6 +51,8 @@ jobs:
           free -h
 
       - name: Decompile and diff
+        env:
+          FULL: ${{ inputs.full }}
         run: bash ci/analyze.sh
 
       - name: Upload decompile-058
