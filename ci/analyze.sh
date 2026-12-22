@@ -4,7 +4,7 @@ set -euo pipefail
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
 export DOTNET_NOLOGO=1
 
-ILSPY_VERSION="11.2.0.10050"
+ILSPY_VERSION="${ILSPY_VERSION:-11.2.0.10050}"
 ILSPY="$HOME/.dotnet/tools/ilspycmd"
 
 echo "Installing ilspycmd ${ILSPY_VERSION}..."
@@ -15,6 +15,16 @@ declare -A OUTDIR=([0.0.58]=058 [0.0.62]=062)
 # Touch-related DLLs decompiled by default. Assembly-CSharp.dll is only added
 # when FULL is enabled (workflow_dispatch input full=true).
 DEFAULT_DLLS=(PortUI ModCompatibility Waylith RimWorld UnityStubs 0Harmony AndroidCompat)
+
+# Select which versions to decompile. `versions` defaults to "both" so that
+# push-triggered runs keep the historical behavior.
+VERSIONS="${VERSIONS:-both}"
+case "${VERSIONS}" in
+  both) VERSIONS_LIST=(0.0.58 0.0.62) ;;
+  062)  VERSIONS_LIST=(0.0.62) ;;
+  058)  VERSIONS_LIST=(0.0.58) ;;
+  *)    VERSIONS_LIST=(0.0.58 0.0.62) ;;
+esac
 
 decompile_version() {
   local VER="$1"
@@ -99,27 +109,33 @@ run_version() {
 
 mkdir -p out
 
-run_version 0.0.58 &
-PID58=$!
-run_version 0.0.62 &
-PID62=$!
+PIDS=()
+for VER in "${VERSIONS_LIST[@]}"; do
+  run_version "${VER}" &
+  PIDS+=($!)
+done
 
 FAILED=0
-wait "${PID58}" || FAILED=1
-wait "${PID62}" || FAILED=1
+for PID in "${PIDS[@]}"; do
+  wait "${PID}" || FAILED=1
+done
 
 if [ "${FAILED}" -ne 0 ]; then
   echo "ERROR: one or more versions failed decompilation" >&2
   exit 1
 fi
 
-echo "Generating diff out/058 vs out/062..."
-diff -ru out/058 out/062 > diff-058-062.txt || true
+if [ "${#VERSIONS_LIST[@]}" -eq 2 ]; then
+  echo "Generating diff out/058 vs out/062..."
+  diff -ru out/058 out/062 > diff-058-062.txt || true
 
-if [ ! -s diff-058-062.txt ]; then
-  echo "ERROR: diff-058-062.txt is empty; check the decompile set and inputs" >&2
-  exit 1
+  if [ ! -s diff-058-062.txt ]; then
+    echo "ERROR: diff-058-062.txt is empty; check the decompile set and inputs" >&2
+    exit 1
+  fi
+
+  echo "Diff summary:"
+  wc -l diff-058-062.txt
+else
+  echo "Skipping diff (single version selected: ${VERSIONS})"
 fi
-
-echo "Diff summary:"
-wc -l diff-058-062.txt
