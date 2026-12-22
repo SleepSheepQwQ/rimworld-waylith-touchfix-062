@@ -147,29 +147,6 @@ namespace AgentTouchFix
         }
 
         /// <summary>
-        /// Legacy RwHost chain: fed from RwHost.TouchControls.OnTouch and
-        /// RwHost.ClassicTouchControls.OnTouch with an Android MotionEvent.
-        /// </summary>
-        internal static void Note(object motionEvent)
-        {
-            if (motionEvent == null) return;
-            try
-            {
-                int action = Motion.ActionMasked(motionEvent);
-                long now = Now();
-                _lastEventMs = now;
-                if (action == 0) Begin(now);
-                else if (action == 1 || action == 3) End(now);
-                else if (action == 2 || action == 5 || action == 6)
-                {
-                    MarkMotion(now);
-                    if (action == 6) _lastTapMs = now;   // a finger left; another is still down
-                }
-            }
-            catch { }
-        }
-
-        /// <summary>
         /// 0.0.47: PortUI.MobileTouchInput.Enqueue receives a Ports1de.TouchSignal, not an Android
         /// action code. TouchSignals resolves names to the live enum values; down/up timing is
         /// inferred only from signals whose semantics are unambiguous.
@@ -416,183 +393,7 @@ namespace AgentTouchFix
                 + " allowed=hold/real-mouse hold=" + _allowedHold
                 + " real-mouse=" + _allowedMouse
                 + " idle=" + _allowedIdle
-                + (CursorPark.Parks > 0 ? " parked=" + CursorPark.Parks : ""));
-        }
-    }
-
-    /// <summary>
-    /// Legacy RwHost cursor parking. Older hosts leave the virtual cursor on the last touch and
-    /// need QueueMouseMove(-1,-1) or Native.glfwAndroidPushCursorPos to clear hover state.
-    /// Waylith 0.0.47 uses semantic TouchSignals; TooltipHandler is suppressed directly and this
-    /// legacy cursor movement is not used, avoiding bottom-left menus and phantom drag boxes.
-    ///
-    /// Resolved by reflection so the legacy backend remains soft when RwHost is absent.
-    /// </summary>
-    internal static class CursorPark
-    {
-        private static bool _resolved;
-        private static MethodInfo _mInputMove; // UnityEngine.InputSystem.InputSystem.QueueMouseMove(Vector2)
-        private static Type _tVector2;
-        private static FieldInfo _fVectorX, _fVectorY;
-        private static MethodInfo _mLegacyPush; // RwHost.Native.glfwAndroidPushCursorPos(...)
-        private static Type _tParam0, _tParam1;
-        private static string _backend = "unavailable";
-        private static bool _warned;
-
-        private static PropertyInfo _pFrameCount;
-        private static bool _frameResolved;
-
-        private static int _lastFrame = int.MinValue;
-        private static long _parks;
-        private static long _lastLogMs = -100000L;
-
-        internal static long Parks { get { return _parks; } }
-
-        private static bool Resolve()
-        {
-            if (_resolved) return _mInputMove != null || _mLegacyPush != null;
-            _resolved = true;
-
-            try
-            {
-                Type inputSystem = Refl.TPrefer("UnityStubs", "UnityEngine.InputSystem.InputSystem");
-                if (inputSystem == null) inputSystem = Refl.T("UnityEngine.InputSystem.InputSystem");
-                if (inputSystem != null)
-                {
-                    MethodInfo move = InputReleasePatches.FindMethod(inputSystem, "QueueMouseMove", 1);
-                    if (move != null)
-                    {
-                        Type parameter = move.GetParameters()[0].ParameterType;
-                        if (parameter.FullName == "UnityEngine.Vector2")
-                        {
-                            _mInputMove = move;
-                            _tVector2 = parameter;
-                            _fVectorX = parameter.GetField("x", BindingFlags.Public | BindingFlags.Instance);
-                            _fVectorY = parameter.GetField("y", BindingFlags.Public | BindingFlags.Instance);
-                            _backend = "UnityEngine.InputSystem.InputSystem.QueueMouseMove";
-                        }
-                    }
-                }
-            }
-            catch (Exception e) { Refl.Warn("InputSystem cursor backend resolve failed: " + e.Message); }
-
-            if (_mInputMove == null)
-            {
-                try
-                {
-                    Type native = Refl.TPrefer("RwHost", "RwHost.Native");
-                    if (native != null) _mLegacyPush = InputReleasePatches.FindMethod(native, "glfwAndroidPushCursorPos", 2);
-                    if (_mLegacyPush != null)
-                    {
-                        ParameterInfo[] ps = _mLegacyPush.GetParameters();
-                        _tParam0 = ps[0].ParameterType;
-                        _tParam1 = ps[1].ParameterType;
-                        _backend = "legacy RwHost.Native.glfwAndroidPushCursorPos";
-                    }
-                }
-                catch (Exception e) { Refl.Warn("legacy cursor backend resolve failed: " + e.Message); }
-            }
-
-            if (_mInputMove != null || _mLegacyPush != null)
-                Refl.Info("cursor park backend: " + _backend);
-            else
-                Refl.Warn("cursor park backend unavailable - tips mode=park falls back to suppression only");
-            return _mInputMove != null || _mLegacyPush != null;
-        }
-
-        private static int Frame()
-        {
-            if (!_frameResolved)
-            {
-                _frameResolved = true;
-                Type t = Refl.T("UnityEngine.Time");
-                if (t != null) _pFrameCount = Refl.Prop(t, "frameCount");
-            }
-            if (_pFrameCount != null)
-            {
-                try { return (int)_pFrameCount.GetValue(null, null); }
-                catch { _pFrameCount = null; }
-            }
-            return Environment.TickCount / 16;
-        }
-
-        private static object Conv(double v, Type t)
-        {
-            if (t == null || t == typeof(double)) return v;
-            try { return Convert.ChangeType(v, t); }
-            catch { return v; }
-        }
-
-        private static object MakeVector(float x, float y)
-        {
-            try { return Activator.CreateInstance(_tVector2, new object[] { x, y }); }
-            catch { }
-
-            object value = Activator.CreateInstance(_tVector2);
-            if (_fVectorX != null) _fVectorX.SetValue(value, x);
-            if (_fVectorY != null) _fVectorY.SetValue(value, y);
-            return value;
-        }
-
-        private static void PushPark()
-        {
-            if (_mInputMove != null)
-            {
-                _mInputMove.Invoke(null, new object[] { MakeVector(-1f, -1f) });
-                return;
-            }
-            _mLegacyPush.Invoke(null, new object[] { Conv(-1.0, _tParam0), Conv(-1.0, _tParam1) });
-        }
-
-        private static void ParkOnce(string reason)
-        {
-            if (!TouchFixSettingsMod.TooltipFixEnabled) return;
-            if (TipMode.Mode != TipMode.Park) return;
-
-            try
-            {
-                int frame = Frame();
-                if (frame == _lastFrame) return;      // one push per frame at most
-                if (!Resolve()) return;
-                _lastFrame = frame;
-
-                PushPark();
-                if (Refl.LoggingEnabled)
-                {
-                    _parks++;
-                    long now = Environment.TickCount64;
-                    if (now - _lastLogMs >= 10000L)
-                    {
-                        _lastLogMs = now;
-                        Refl.Info("tips mode=park parked=" + _parks + " (" + _backend + "; " + reason + ")");
-                    }
-                }
-            }
-            catch (Exception e)
-            {
-                if (!_warned) { _warned = true; Refl.Warn("cursor park failed (falling back to suppression only): " + e.Message); }
-            }
-        }
-
-        /// <summary>
-        /// Legacy RwHost chain: called after the original OnTouch handler pushed the click.
-        /// </summary>
-        internal static void OnGestureEvent(object motionEvent)
-        {
-            if (motionEvent == null) return;
-
-            try
-            {
-                int action = Motion.ActionMasked(motionEvent);
-                // ACTION_CANCEL, or ACTION_UP with no other finger left. For ACTION_UP the event's
-                // PointerCount still includes the lifting pointer, so "last finger" is <= 1.
-                bool lastUp = action == 3 || (action == 1 && Motion.PointerCount(motionEvent) <= 1);
-                if (lastUp) ParkOnce("last finger went up");
-            }
-            catch (Exception e)
-            {
-                if (!_warned) { _warned = true; Refl.Warn("cursor park failed (falling back to suppression only): " + e.Message); }
-            }
+);
         }
     }
 
@@ -624,8 +425,8 @@ namespace AgentTouchFix
         }
 
         /// <summary>
-        /// 0.0.47 touch entry is PortUI.MobileTouchInput.Enqueue(int signal, ...). Read the boxed
-        /// signal and translate it by enum name; legacy MotionEvent objects are still accepted.
+        /// 0.0.62 touch entry is PortUI.MobileTouchInput.Enqueue(int signal, ...). Read the boxed
+        /// signal and translate it by enum name.
         /// </summary>
         internal static bool Touch_Prefix(object[] __args)
         {
@@ -646,27 +447,9 @@ namespace AgentTouchFix
                     TouchUiPatches.ObserveQueuedTouch(signal, x, y);
                     TouchActivity.NoteSignal(signal);
                 }
-                else if (a != null) TouchActivity.Note(a);   // legacy MotionEvent path
             }
             catch (Exception e) { Refl.Err("touch stamp prefix: " + e.Message); }
             return true;
-        }
-
-        /// <summary>
-        /// Legacy RwHost builds park after the final MotionEvent up/cancel. On 0.0.47 the semantic
-        /// TouchSignal path relies on TooltipHandler suppression and never moves the virtual cursor
-        /// off screen; doing so can turn a held pointer into an off-screen drag-box origin and moves
-        /// native FloatMenus into the bottom-left corner.
-        /// </summary>
-        internal static void Touch_Postfix(object[] __args)
-        {
-            try
-            {
-                if (__args == null || __args.Length == 0) return;
-                object a = __args[0];
-                if (!(a is int)) CursorPark.OnGestureEvent(a);
-            }
-            catch (Exception e) { Refl.Err("touch park postfix: " + e.Message); }
         }
 
         /// <summary>

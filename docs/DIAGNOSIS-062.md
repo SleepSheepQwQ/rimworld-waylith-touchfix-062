@@ -1,0 +1,105 @@
+# WTIO 0.0.62 — cold-start / stuck-gesture diagnosis & fix
+
+Mod: WTIO Unified Touch Fix (sleepsheep.waylith.wtio), Waylith 0.0.62.
+This document records the root cause, evidence strength, the patch, its switches and
+fallback, build/assertion results, and the remaining device-verification list.
+
+## 1. Symptom
+
+After a cold start (or after a gesture that never received its release), a selection /
+drag region "spreads" upward from the bottom of the screen and follows the pointer. The
+engine keeps acting as if the left mouse button is held down.
+
+## 2. Root cause (evidence-backed)
+
+On 0.0.62 the touch layer can drop the `ToolEnd`/`Up` release:
+
+- a release landing in the UI zone is swallowed by `TouchUiPatches.Block` (`Process`
+  `continue`s the `ToolEnd`, `drawingTool` stays true);
+- a popup opening mid-batch hits `absorbInputAroundWindow` and `break`s, dropping the
+  whole batch including `ToolEnd`;
+- a full queue (128) silently drops non-`ToolEnd`/`ToolCancel` events.
+
+When the release is lost, `MobileTouchInput.drawingTool` / `blockedTool` and
+`ContextualActionToolbar` never reset, so the routing layer keeps synthesising a held
+left button. `Selector.dragBox` then never clears — its only normal reset is
+`Selector.cs:242` on `mouseUp` — and because the rectangle is "fixed anchor `start` +
+current mouse position recomputed every frame", it slides/spreads with the pointer.
+
+Evidence strength: **strong** for the queue/skip branches (`MobileTouchInput.Process`,
+`TouchGestureEngine` decompile); **medium** for the "rectangle recomputes each frame"
+part because `DragBox.cs` was not in the decompile batch (the recomputation is inferred
+from the fact that `Selector.cs` only writes `start` once and `active` on up/dialog).
+
+The vertical→zoom path is **not** a managed-layer bug: pinch scale never reaches the
+game's zoom (which reads `Input.mouseScrollDelta`); the continuous zoom comes from
+`WindowInputBridge.OnScrolled` having no throttle. Managed layer evidence: **strong
+negative** for scale-driven zoom; the throttle gap is **strong** but device-unconfirmed.
+
+## 3. The fix — `mod/Source/ColdStartGestureGuard.cs`
+
+All reflection-only (no PortUI / RwHost / UnityEngine compile-time dependency), all fail
+soft, Harmony ID prefix unchanged (`sleepsheep.waylith.wtio`).
+
+1. **Watchdog (default on)**
+   - Postfix `PortUI.TouchGestureEngine.Advance(long)`: reads private `state`/`lastMove`
+     (reflection, `NonPublic`); if `state != Idle` and `time - lastMove > StuckMs`
+     (1500 ms), calls the public `Cancel()` so `DragEnd`/`ToolCancel` are emitted and the
+     engine returns to `Idle`.
+   - Postfix `PortUI.MobileTouchInput.Process(bool)`: if `drawingTool`/`blockedTool` have
+     been stuck for `> StuckMs`, clears them (+ `ready`) and calls
+     `ContextualActionToolbar.Cancel(deselect:false)`.
+2. **ColdStartReset (default on)** — one-shot latch on the first frame after a new
+   `MapInterface` instance: clears `Selector.dragBox.active`, cancels the toolbar and
+   resets tool state. Equivalent to `MapInterface.Notify_SwitchedMap`'s reset minus the
+   camera reposition (the camera position is deliberately left untouched).
+3. **PinchGuard (default off)** — Prefix `PortUI.TouchGestureEngine.Move`: only when the
+   switch is on, blocks a gesture that would scale with `twoAt<=0` while the engine is in
+   a `Two`/`Resume` state. Single-finger Pan/Scroll/Drag/Tool are never blocked.
+   **Device-verification pending**: the managed layer does not currently consume scale
+   for zoom, so this is a verified no-op on today's build until confirmed on hardware.
+
+## 4. Switches & fallback
+
+- Mod setting **"guard"** (default **on**) merges watchdog + cold-start reset. The file
+  `agenttouchfix.guard` forces the master guard on.
+- Mod setting **"pinch"** (default **off**) enables the pinch guard.
+- **Fallback:** turning "guard" off makes the mod behaviour identical to the unguarded
+  build; the pinch guard is independently off by default. No other behaviour changes.
+
+## 5. Removed legacy code (0.0.47-era, user-authorized)
+
+- Deleted `InputReleasePatches.cs` and `PointerPatches.cs` (whole files).
+- Removed the legacy `TouchActivity.Note(object)`, `CursorPark`, `Touch_Postfix` and the
+  legacy `MotionEvent` branch in `TooltipPatches.Touch_Prefix`.
+- Removed the three `LegacyAvailable` registration blocks in `AgentTouchFixMod.Bootstrap`
+  and the matching `Gesture` / `MouseRelease` / `Lifecycle` settings entries.
+
+Harmony IDs, package id, assembly name and the `AgentTouchFix` namespace are untouched.
+
+## 6. Host assertions (`host/Gate.cs`)
+
+Three new hard assertions:
+- **assert 4** — the guard's target methods/fields exist in the real 0.0.62 DLLs
+  (`TouchGestureEngine.Advance/Move`, `MobileTouchInput.Process`, private `state`/`lastMove`,
+  `drawingTool`/`blockedTool`).
+- **assert 5** — the mod assembly contains `AgentTouchFix.ColdStartGestureGuard` with its
+  `Advance_Postfix` / `Process_Postfix` / `Move_Prefix` methods.
+- **assert 6** — the mod assembly does not reference `UnityEngine`.
+
+## 7. Build & CI
+
+`ci` workflow `build-mod` compiles `mod/AgentTouchFix.csproj` (Release) and stages the mod;
+`host` workflow runs `host/Gate.cs` over the real DLLs. Results recorded in the commit /
+CI runs (see branch `fix/062-coldstart-guard`).
+
+## 8. Remaining device-verification list
+
+- Confirm the spreading rectangle is gone after a cold start and after a release that
+  lands in the UI zone.
+- Confirm a held drag longer than `StuckMs` (1500 ms) is not cut in normal play; tune
+  `StuckMs` if it is.
+- Confirm pinch-guard behaviour on hardware (currently a no-op until scale reaches the
+  game).
+- Confirm the vertical→zoom throttle gap is real (the managed layer shows no throttle;
+  the fix for that, if needed, belongs in the native/host layer, not here).

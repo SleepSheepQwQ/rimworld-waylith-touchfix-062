@@ -48,6 +48,9 @@ namespace Host
             fail += CheckDrawMeshInt(out int drawCalls);
             int guards = ReportGuiChain();
             fail += CheckEnqueueCallers(out int callers, out int sites, out int related);
+            fail += CheckGuardTargets();
+            fail += CheckGuardRegistrations();
+            fail += CheckNoUnityEngineRef();
 
             if (forceFail)
             {
@@ -63,6 +66,9 @@ namespace Host
                               + " assert2=INFO(phase-guards=" + guards + ")"
                               + " assert3=" + Status(LastEnqueueOk) + "(callers=" + callers + ", sites=" + sites
                               + ", related-instanced=" + related + ")"
+                              + " assert4=" + Status(LastGuardOk) + "(targets)"
+                              + " assert5=" + Status(LastRegOk) + "(registrations)"
+                              + " assert6=" + Status(LastNoUnityOk) + "(no-UnityEngine)"
                               + " selftest=" + (selfBroken == 0 ? "PASS" : "BROKEN"));
             Console.WriteLine(fail == 0 ? "RESULT: PASS" : "RESULT: FAIL (" + fail + " failing assertion(s))");
             return fail == 0 ? 0 : 1;
@@ -72,6 +78,9 @@ namespace Host
 
         static bool LastDrawOk;
         static bool LastEnqueueOk;
+        static bool LastGuardOk;
+        static bool LastRegOk;
+        static bool LastNoUnityOk;
 
         // ---------------------------------------------------------------- self test
 
@@ -433,6 +442,145 @@ namespace Host
             if (token == 0) return null;
             try { return m.Describe(MetadataTokens.EntityHandle(token)); }
             catch { return null; }
+        }
+
+        // ---------------------------------------------------------------- helpers for 0.0.62 guard asserts
+
+        static bool HasMethod(Module m, string typeFullName, string methodName)
+        {
+            foreach (var h in Meta.Methods(m, typeFullName, methodName)) return true;
+            return false;
+        }
+
+        static bool HasField(Module m, string typeFullName, string fieldName)
+        {
+            foreach (var th in m.Md.TypeDefinitions)
+            {
+                if (typeFullName != null && m.TypeName(th) != typeFullName) continue;
+                var td = m.Md.GetTypeDefinition(th);
+                foreach (var fh in td.GetFields())
+                {
+                    if (m.Md.GetString(m.Md.GetFieldDefinition(fh).Name) == fieldName) return true;
+                }
+            }
+            return false;
+        }
+
+        static bool ModuleHasType(Module m, string typeFullName)
+        {
+            foreach (var th in m.Md.TypeDefinitions)
+                if (m.TypeName(th) == typeFullName) return true;
+            return false;
+        }
+
+        static bool ModuleHasMethod(Module m, string typeFullName, string methodName)
+        {
+            return HasMethod(m, typeFullName, methodName);
+        }
+
+        static bool ModuleReferencesUnityEngine(Module m)
+        {
+            foreach (var rh in m.Md.AssemblyReferences)
+            {
+                var ar = m.Md.GetAssemblyReference(rh);
+                string n = m.Md.GetString(ar.Name);
+                if (n == "UnityEngine" || n == "UnityEngine.CoreModule") return true;
+            }
+            return false;
+        }
+
+        // ---------------------------------------------------------------- assert 4
+
+        // The 0.0.62 guard patches bind to members that must exist in the real game DLL.
+        static int CheckGuardTargets()
+        {
+            Console.WriteLine();
+            Console.WriteLine("=== ASSERT 4 (hard): guard target methods/fields exist in 0.0.62 DLLs ===");
+            int bad = 0;
+            string[][] checks =
+            {
+                new[] { "PortUI", "PortUI.TouchGestureEngine", "Advance" },
+                new[] { "PortUI", "PortUI.TouchGestureEngine", "Move" },
+                new[] { "PortUI", "PortUI.MobileTouchInput", "Process" },
+            };
+            string[][] fieldChecks =
+            {
+                new[] { "PortUI", "PortUI.TouchGestureEngine", "state" },
+                new[] { "PortUI", "PortUI.TouchGestureEngine", "lastMove" },
+                new[] { "PortUI", "PortUI.MobileTouchInput", "drawingTool" },
+                new[] { "PortUI", "PortUI.MobileTouchInput", "blockedTool" },
+            };
+            foreach (var c in checks)
+            {
+                bool found = false;
+                foreach (var m in Mods) if (HasMethod(m, c[1], c[2])) { found = true; break; }
+                Console.WriteLine("  " + (found ? "[PASS]" : "[FAIL]") + " method " + c[1] + "." + c[2]);
+                if (!found) bad++;
+            }
+            foreach (var c in fieldChecks)
+            {
+                bool found = false;
+                foreach (var m in Mods) if (HasField(m, c[1], c[2])) { found = true; break; }
+                Console.WriteLine("  " + (found ? "[PASS]" : "[FAIL]") + " field " + c[1] + "." + c[2]);
+                if (!found) bad++;
+            }
+            LastGuardOk = bad == 0;
+            return bad;
+        }
+
+        // ---------------------------------------------------------------- assert 5
+
+        // The new guard must actually be compiled into the mod assembly with its patch methods.
+        static int CheckGuardRegistrations()
+        {
+            Console.WriteLine();
+            Console.WriteLine("=== ASSERT 5 (hard): ColdStartGestureGuard present with its patch methods ===");
+            int bad = 0;
+            Module mod = null;
+            foreach (var m in Mods) if (m.Name == "WTIOUnifiedTouchFix") { mod = m; break; }
+            if (mod == null)
+            {
+                Console.WriteLine("  [FAIL] WTIOUnifiedTouchFix assembly not found");
+                bad++;
+                LastRegOk = false;
+                return bad;
+            }
+            bool hasType = ModuleHasType(mod, "AgentTouchFix.ColdStartGestureGuard");
+            Console.WriteLine("  " + (hasType ? "[PASS]" : "[FAIL]") + " type AgentTouchFix.ColdStartGestureGuard");
+            if (!hasType) bad++;
+            string[][] methods =
+            {
+                new[] { "AgentTouchFix.ColdStartGestureGuard", "Advance_Postfix" },
+                new[] { "AgentTouchFix.ColdStartGestureGuard", "Process_Postfix" },
+                new[] { "AgentTouchFix.ColdStartGestureGuard", "Move_Prefix" },
+            };
+            foreach (var mm in methods)
+            {
+                bool found = HasMethod(mod, mm[0], mm[1]);
+                Console.WriteLine("  " + (found ? "[PASS]" : "[FAIL]") + " method " + mm[0] + "." + mm[1]);
+                if (!found) bad++;
+            }
+            LastRegOk = bad == 0;
+            return bad;
+        }
+
+        // ---------------------------------------------------------------- assert 6
+
+        // The mod must not reference UnityEngine at compile time (CI guard).
+        static int CheckNoUnityEngineRef()
+        {
+            Console.WriteLine();
+            Console.WriteLine("=== ASSERT 6 (hard): mod assembly does not reference UnityEngine ===");
+            int bad = 0;
+            foreach (var m in Mods)
+            {
+                if (m.Name != "WTIOUnifiedTouchFix") continue;
+                bool refs = ModuleReferencesUnityEngine(m);
+                Console.WriteLine("  " + (refs ? "[FAIL]" : "[PASS]") + " WTIOUnifiedTouchFix references UnityEngine: " + refs);
+                if (refs) bad++;
+            }
+            LastNoUnityOk = bad == 0;
+            return bad;
         }
     }
 }

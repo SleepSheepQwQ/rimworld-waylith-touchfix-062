@@ -403,38 +403,10 @@ namespace AgentTouchFix
             Add("LudeonTK.DebugTool.DebugToolOnGUI", () => Refl.M(Refl.TPrefer("Assembly-CSharp", "LudeonTK.DebugTool"), "DebugToolOnGUI"),
                 MI(typeof(ToolPatches), "DebugToolOnGUI_Prefix"), null, -1, ref ok, ref skipped, ref failed);
 
-            // Patch only a live engine. Waylith 0.0.47 ships an unreferenced PortUI copy while
-            // native/outside code feeds MobileTouchInput.Enqueue directly; PointerPatches therefore
-            // resolves an engine only on the legacy RwHost chain and reports N/A on 0.0.47.
-            if (PointerPatches.Available)
-            {
-                Add("Ports1de.TouchGestureEngine.SecondUp", () => Refl.M(PointerPatches.EngineType(), "SecondUp"),
-                    null, MI(typeof(PointerPatches), "SecondUp_Postfix"), -1, ref ok, ref skipped, ref failed);
-
-                Add("Ports1de.TouchGestureEngine.Move", () => Refl.M(PointerPatches.EngineType(), "Move"),
-                    null, MI(typeof(PointerPatches), "Move_Postfix"), -1, ref ok, ref skipped, ref failed);
-
-                Add("Ports1de.TouchGestureEngine.Up", () => Refl.M(PointerPatches.EngineType(), "Up"),
-                    null, MI(typeof(PointerPatches), "Up_Postfix"), -1, ref ok, ref skipped, ref failed);
-
-                Add("Ports1de.TouchGestureEngine.Down", () => Refl.M(PointerPatches.EngineType(), "Down"),
-                    null, MI(typeof(PointerPatches), "Down_Postfix"), -1, ref ok, ref skipped, ref failed);
-
-                Add("Ports1de.TouchGestureEngine.Cancel", () => Refl.M(PointerPatches.EngineType(), "Cancel"),
-                    null, MI(typeof(PointerPatches), "Cancel_Postfix"), -1, ref ok, ref skipped, ref failed);
-            }
-
-            if (PointerPatches.LegacyControlsAvailable)
-            {
-                Add("RwHost.TouchControls.OnTouch", () => Refl.M(PointerPatches.ControlsType(), "OnTouch"),
-                    MI(typeof(PointerPatches), "OnTouch_Prefix"), MI(typeof(PointerPatches), "OnTouch_Postfix"),
-                    -1, ref ok, ref skipped, ref failed);
-            }
-
-            // 0.0.47 touch flows through PortUI.MobileTouchInput.Enqueue(int signal, ...). The
+            // 0.0.62 touch flows through PortUI.MobileTouchInput.Enqueue(int signal, ...). The
             // argument is a Ports1de.TouchSignal resolved by name; legacy MotionEvent is accepted.
             Add("PortUI.MobileTouchInput.Enqueue", () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Enqueue"),
-                MI(typeof(TooltipPatches), "Touch_Prefix"), MI(typeof(TooltipPatches), "Touch_Postfix"),
+                MI(typeof(TooltipPatches), "Touch_Prefix"), null,
                 -1, ref ok, ref skipped, ref failed);
 
             // Vanilla FloatMenu and MainTabWindow deliberately keep absorbInputAroundWindow=false,
@@ -485,6 +457,19 @@ namespace AgentTouchFix
                 () => Refl.M(Refl.TPrefer("PortUI", "PortUI.LegacyMobileControls"), "TouchEdgeScroll"),
                 MI(typeof(EdgeScrollFix), "TouchEdgeScroll_Prefix"), null, -1, ref ok, ref skipped, ref failed);
 
+            // Waylith 0.0.62 cold-start / stuck-gesture guard (ColdStartGestureGuard).
+            Add("PortUI.TouchGestureEngine.Advance",
+                () => Refl.M(Refl.TPrefer("PortUI", "PortUI.TouchGestureEngine"), "Advance"),
+                null, MI(typeof(ColdStartGestureGuard), "Advance_Postfix"), -1, ref ok, ref skipped, ref failed);
+
+            Add("PortUI.TouchGestureEngine.Move",
+                () => Refl.M(Refl.TPrefer("PortUI", "PortUI.TouchGestureEngine"), "Move"),
+                MI(typeof(ColdStartGestureGuard), "Move_Prefix"), null, -1, ref ok, ref skipped, ref failed);
+
+            Add("PortUI.MobileTouchInput.Process",
+                () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Process"),
+                null, MI(typeof(ColdStartGestureGuard), "Process_Postfix"), -1, ref ok, ref skipped, ref failed);
+
             // v9: NO AndroidMemoryAndGcGovernor patch of any kind. v7 skipped the second of the two
             // texture releases a pressure event produced and v8 answered TRIM_MEMORY_UI_HIDDEN(20)
             // with Request(1); both touched the texture/memory path and are gone for good. The grey /
@@ -494,30 +479,6 @@ namespace AgentTouchFix
 
             // Legacy RwHost lifecycle patches are installed only when the old host exists. On
             // 0.0.47, WindowInputBridge.OnFocusChanged calls InputSystem.ResetAllInput upstream.
-            if (InputReleasePatches.LegacyAvailable)
-            {
-                Add("RwHost.MainActivity.SurfaceDestroyed", () => InputReleasePatches.Target("SurfaceDestroyed", 1),
-                    MI(typeof(InputReleasePatches), "SurfaceDestroyed_Prefix"), null, -1, ref ok, ref skipped, ref failed);
-
-                Add("RwHost.MainActivity.OnConfigurationChanged", () => InputReleasePatches.Target("OnConfigurationChanged", 1),
-                    MI(typeof(InputReleasePatches), "OnConfigurationChanged_Prefix"), null, -1, ref ok, ref skipped, ref failed);
-
-                Add("RwHost.MainActivity.OnWindowFocusChanged", () => InputReleasePatches.Target("OnWindowFocusChanged", 1),
-                    MI(typeof(InputReleasePatches), "OnWindowFocusChanged_Prefix"), null, -1, ref ok, ref skipped, ref failed);
-
-                Add("RwHost.MainActivity.OnPause", () => InputReleasePatches.Target("OnPause", 0),
-                    MI(typeof(InputReleasePatches), "OnPause_Prefix"), null, -1, ref ok, ref skipped, ref failed);
-
-                Add("RwHost.MainActivity.OnKeyDown", () => InputReleasePatches.Target("OnKeyDown", 2),
-                    MI(typeof(InputReleasePatches), "OnKeyDown_Prefix"), null, -1, ref ok, ref skipped, ref failed);
-
-                Add("RwHost.MainActivity.OnKeyUp", () => InputReleasePatches.Target("OnKeyUp", 2),
-                    MI(typeof(InputReleasePatches), "OnKeyUp_Prefix"), null, -1, ref ok, ref skipped, ref failed);
-
-                Add("RwHost.MainActivity.MouseEvent", () => InputReleasePatches.MouseEventTarget(),
-                    MI(typeof(InputReleasePatches), "MouseEvent_Prefix"), null, -1, ref ok, ref skipped, ref failed);
-            }
-
             // v7 C: the IME answer is dropped whenever the field's TextEditTarget changed geometry
             // between opening the editor and the callback (Chinese input hits this almost every
             // time). Postfix only: the exact match keeps priority, the relaxed one is same-window,

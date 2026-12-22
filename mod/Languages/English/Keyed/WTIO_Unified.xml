@@ -6,12 +6,11 @@
   <WTIO_Settings_Tooltip>Tooltip suppression</WTIO_Settings_Tooltip>
   <WTIO_Settings_TouchUi>Touch UI click-through protection</WTIO_Settings_TouchUi>
   <WTIO_Settings_MenuPlacement>Touch menu placement and stable opening</WTIO_Settings_MenuPlacement>
-  <WTIO_Settings_Gesture>Multi-touch / pointer recovery</WTIO_Settings_Gesture>
   <WTIO_Settings_Developer>Developer tool touch input</WTIO_Settings_Developer>
   <WTIO_Settings_DoubleTap>Building double-tap selection</WTIO_Settings_DoubleTap>
-  <WTIO_Settings_MouseRelease>Legacy mouse button release</WTIO_Settings_MouseRelease>
   <WTIO_Settings_PrecisePick>Precise entity selection</WTIO_Settings_PrecisePick>
-  <WTIO_Settings_Lifecycle>Legacy input lifecycle recovery</WTIO_Settings_Lifecycle>
+  <WTIO_Settings_Guard>Cold-start / stuck-gesture guard</WTIO_Settings_Guard>
+  <WTIO_Settings_Pinch>Pinch-zoom guard (experimental)</WTIO_Settings_Pinch>
   <WTIO_Settings_Logging>Diagnostic file logging (off by default)</WTIO_Settings_Logging>
   <WTIO_Settings_On>ON</WTIO_Settings_On>
   <WTIO_Settings_Off>OFF</WTIO_Settings_Off>
