@@ -73,7 +73,7 @@ namespace AgentTouchFix
 
         private static Type Engine()
         {
-            return Refl.TPrefer("PortUI", "PortUI.TouchGestureEngine");
+            return Refl.TPrefer("Ports1de", "Ports1de.TouchGestureEngine");
         }
 
         private static Type MobileTouchInput()
@@ -116,35 +116,63 @@ namespace AgentTouchFix
             try { return (long)f.GetValue(engine); } catch { return 0L; }
         }
 
-        // ---------------------------------------------------------------- pointer presence
+        // ---------------------------------------------------------------- finger presence
 
-        // PortUI 0.0.62 exposes no pointer-count field (verified against the decompile), so the
-        // "is a finger still down?" test reads UnityEngine.Input.touchCount through reflection.
-        // -1 means "cannot tell" -> the watchdog fails open and never acts, so a held finger is
-        // never mistaken for a stuck state.
-        private static int _touchCountResolved;
+        // Primary source: a down-count maintained by this mod from the very signals PortUI
+        // enqueues (Enqueue prefix). Cursor is a finger going down; the terminal signals
+        // (Tap/DoubleTap/Context/DragEnd/ToolEnd/ToolCancel/Pause/CyclePawn) are fingers going
+        // up. This is provable and assertable: it is exactly what PortUI actually saw.
+        private static int _downCount;
+
+        // Secondary source: UnityEngine.Input.touchCount resolved at RUNTIME from the loaded
+        // assemblies (AppDomain), never from the compile-time UnityStubs stub. -1 = unresolvable.
+        // Used only to rescue the case where PortUI's own count is stuck at 1 because the native
+        // Up was swallowed; if it reads 0 the watchdog is still allowed to fire.
+        private static int _touchCountResolved = -1;   // -1 untried, 0 failed, 1 ready
         private static PropertyInfo _pTouchCount;
+        private static bool _touchCountWarned;
 
-        private static int ReadTouchCount()
+        private static int RuntimeTouchCount()
         {
             if (_touchCountResolved == 0) return -1;
             if (_touchCountResolved == 1) goto ReadValue;
             _touchCountResolved = 1;
-            try { _pTouchCount = Refl.Prop(Refl.T("UnityEngine.Input"), "touchCount"); }
-            catch { _touchCountResolved = 0; return -1; }
-            if (_pTouchCount == null) { _touchCountResolved = 0; return -1; }
+            try
+            {
+                Type input = null;
+                foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    Type t = null;
+                    try { t = a.GetType("UnityEngine.Input"); } catch { }
+                    if (t != null) { input = t; break; }
+                }
+                _pTouchCount = input == null ? null : Refl.Prop(input, "touchCount");
+            }
+            catch { _pTouchCount = null; }
+            if (_pTouchCount == null)
+            {
+                _touchCountResolved = 0;
+                if (!_touchCountWarned)
+                {
+                    _touchCountWarned = true;
+                    Refl.Warn("WTIO guard: touchCount unresolved -> watchdog falls back to the down-count only (fail-open)");
+                }
+                return -1;
+            }
+            Refl.Info("WTIO guard: touchCount resolved");
         ReadValue:
             try { return (int)_pTouchCount.GetValue(null, null); }
             catch { return -1; }
         }
 
-        /// <summary>True only when no finger is down. False when a finger is down or when the
-        /// pointer count cannot be determined (fail-open: the watchdog then never acts).</summary>
+        /// <summary>True when no finger is down. False when a finger is down, or when neither
+        /// source can prove it (fail-open: the watchdog then never acts).</summary>
         private static bool NoFingersActive()
         {
-            int tc = ReadTouchCount();
-            if (tc < 0) return false;   // undeterminable -> do not act
-            return tc == 0;
+            if (_downCount == 0) return true;          // PortUI saw no finger down
+            int tc = RuntimeTouchCount();
+            if (tc == 0) return true;                  // native says no finger even if count stuck
+            return false;
         }
 
         private static void ClearToolbar()
@@ -176,6 +204,44 @@ namespace AgentTouchFix
             }
             catch { }
             ClearToolbar();
+        }
+
+        /// <summary>
+        /// Prefix on PortUI.MobileTouchInput.Enqueue(int signal, float x, float y). Maintains the
+        /// mod's own down-count from the very signals PortUI sees, so the watchdog can prove no
+        /// finger is down without any UnityEngine dependency.
+        /// </summary>
+        internal static bool Enqueue_Prefix(int signal, float x, float y)
+        {
+            if (!GuardEnabled) return true;
+            try
+            {
+                string name = TouchSignalName(signal);
+                if (name == "Cursor") _downCount++;
+                else if (name == "Tap" || name == "DoubleTap" || name == "Context"
+                         || name == "DragEnd" || name == "ToolEnd" || name == "ToolCancel"
+                         || name == "Pause" || name == "CyclePawn")
+                {
+                    if (_downCount > 0) _downCount--;
+                }
+            }
+            catch { }
+            return true;
+        }
+
+        private static string TouchSignalName(int signal)
+        {
+            Type t = Refl.TPrefer("Ports1de", "Ports1de.TouchSignal");
+            if (t == null) return "";
+            string[] names = { "Cursor", "Tap", "DoubleTap", "Context", "DragBegin", "DragMove",
+                "DragEnd", "Pan", "Scroll", "Haptic", "Pause", "CyclePawn", "ToolBegin", "ToolMove",
+                "ToolEnd", "ToolCancel", "Wheel" };
+            for (int i = 0; i < names.Length; i++)
+            {
+                FieldInfo f = t.GetField(names[i], BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                if (f != null && (int)f.GetValue(null) == signal) return names[i];
+            }
+            return "";
         }
 
         // ---------------------------------------------------------------- 1. watchdog

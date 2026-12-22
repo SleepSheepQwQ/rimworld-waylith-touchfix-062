@@ -42,11 +42,15 @@ All reflection-only (no PortUI / RwHost / UnityEngine compile-time dependency), 
 soft, Harmony ID prefix unchanged (`sleepsheep.waylith.wtio`).
 
 1. **Watchdog (default on)**
-   - **Precondition (both watchdogs): a finger must actually be gone.** 0.0.62 exposes no
-     pointer-count field, so the guard reads `UnityEngine.Input.touchCount` via reflection.
-     If that value cannot be resolved the watchdog **fails open and never acts** — a held
-     finger is never mistaken for a stuck state.
-   - Postfix `PortUI.TouchGestureEngine.Advance(long)`: reads private `state`/`lastMove`
+   - **Precondition (both watchdogs): a finger must actually be gone — two independent
+     sources.** Primary: the mod's own down-count, maintained by a Prefix on
+     `PortUI.MobileTouchInput.Enqueue` (Cursor = finger down, the terminal signals
+     Tap/DoubleTap/Context/DragEnd/ToolEnd/ToolCancel/Pause/CyclePawn = finger up). This is
+     exactly what PortUI saw and is provable/assertable. Secondary (rescue for a swallowed
+     native Up that leaves the count stuck at 1): `UnityEngine.Input.touchCount` resolved at
+     runtime from the loaded assemblies; if it reads 0 the watchdog may still fire. If
+     **neither** source can prove "no finger", the watchdog **fails open and never acts**.
+   - Postfix `Ports1de.TouchGestureEngine.Advance(long)`: reads private `state`/`lastMove`
      (reflection, `NonPublic`); only when `state != Idle`, `time - lastMove > StuckMs`
      (1500 ms) **and** no finger is down, calls the public `Cancel()` so `DragEnd`/
      `ToolCancel` are emitted and the engine returns to `Idle`.
@@ -71,10 +75,10 @@ soft, Harmony ID prefix unchanged (`sleepsheep.waylith.wtio`).
 - Mod setting **"pinch"** (default **off**) enables the pinch guard.
 - **Fallback:** turning "guard" off makes the mod behaviour identical to the unguarded
   build; the pinch guard is independently off by default. No other behaviour changes.
-- **Fail-open:** if the pointer count cannot be read, both watchdogs never act, so a
-  genuine stuck state is left for the user to clear manually rather than a live finger
-  being cut short. `StuckMs` stays 1500 ms because the no-finger gate already prevents
-  false positives on long holds.
+- **Fail-open:** if neither the down-count nor the runtime `touchCount` can prove "no
+  finger", both watchdogs never act, so a live finger is never cut short and a genuine
+  stuck state is left for the user to clear manually. `StuckMs` stays 1500 ms because the
+  no-finger gate already prevents false positives on long holds.
 
 ## 5. Removed legacy code (0.0.47-era, user-authorized)
 
@@ -88,12 +92,13 @@ Harmony IDs, package id, assembly name and the `AgentTouchFix` namespace are unt
 
 ## 6. Host assertions (`host/Gate.cs`)
 
-Three new hard assertions:
-- **assert 4** — the guard's target methods/fields exist in the real 0.0.62 DLLs
-  (`TouchGestureEngine.Advance/Move`, `MobileTouchInput.Process`, private `state`/`lastMove`,
-  `drawingTool`/`blockedTool`).
+Three new hard assertions (the host workflow now builds the mod and stages its assembly
+next to the game DLLs):
+- **assert 4** — game targets exist (`Ports1de.TouchGestureEngine.Advance/Move`,
+  `MobileTouchInput.Process/Enqueue`, private `state`/`lastMove`, `drawingTool`/`blockedTool`)
+  **and** the mod carries `_downCount` and `NoFingersActive`.
 - **assert 5** — the mod assembly contains `AgentTouchFix.ColdStartGestureGuard` with its
-  `Advance_Postfix` / `Process_Postfix` / `Move_Prefix` methods.
+  `Advance_Postfix` / `Process_Postfix` / `Move_Prefix` / `Enqueue_Prefix` methods.
 - **assert 6** — the mod assembly does not reference `UnityEngine`.
 
 ## 7. Build & CI

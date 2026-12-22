@@ -453,6 +453,10 @@ namespace AgentTouchFix
                 () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Enqueue"),
                 MI(typeof(EdgeScrollFix), "Enqueue_Prefix"), null, -1, ref ok, ref skipped, ref failed);
 
+            Add("PortUI.MobileTouchInput.Enqueue",
+                () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Enqueue"),
+                MI(typeof(ColdStartGestureGuard), "Enqueue_Prefix"), null, -1, ref ok, ref skipped, ref failed);
+
             Add("PortUI.LegacyMobileControls.TouchEdgeScroll",
                 () => Refl.M(Refl.TPrefer("PortUI", "PortUI.LegacyMobileControls"), "TouchEdgeScroll"),
                 MI(typeof(EdgeScrollFix), "TouchEdgeScroll_Prefix"), null, -1, ref ok, ref skipped, ref failed);

@@ -506,44 +506,62 @@ namespace Host
 
         // ---------------------------------------------------------------- assert 4
 
-        // The 0.0.62 guard patches bind to members that must exist in the real game DLL.
+        // The 0.0.62 guard binds to game members that must exist, and the mod must carry its
+        // own down-count field and the NoFingersActive method (the mod assembly is loaded by
+        // the host workflow, which builds it first).
         static int CheckGuardTargets()
         {
             Console.WriteLine();
-            Console.WriteLine("=== ASSERT 4 (hard): guard target methods/fields exist in 0.0.62 DLLs ===");
+            Console.WriteLine("=== ASSERT 4 (hard): guard targets exist in game + mod ===");
             int bad = 0;
-            string[][] checks =
+
+            // Game DLL targets.
+            string[][] gameChecks =
             {
-                new[] { "PortUI", "PortUI.TouchGestureEngine", "Advance" },
-                new[] { "PortUI", "PortUI.TouchGestureEngine", "Move" },
-                new[] { "PortUI", "PortUI.MobileTouchInput", "Process" },
+                new[] { "Ports1de.TouchGestureEngine", "Advance" },
+                new[] { "Ports1de.TouchGestureEngine", "Move" },
+                new[] { "PortUI.MobileTouchInput", "Process" },
+                new[] { "PortUI.MobileTouchInput", "Enqueue" },
             };
-            string[][] fieldChecks =
-            {
-                new[] { "PortUI", "PortUI.TouchGestureEngine", "state" },
-                new[] { "PortUI", "PortUI.TouchGestureEngine", "lastMove" },
-                new[] { "PortUI", "PortUI.MobileTouchInput", "drawingTool" },
-                new[] { "PortUI", "PortUI.MobileTouchInput", "blockedTool" },
-            };
-            foreach (var c in checks)
+            foreach (var c in gameChecks)
             {
                 bool found = false;
-                foreach (var m in Mods) if (HasMethod(m, c[1], c[2])) { found = true; break; }
-                Console.WriteLine("  " + (found ? "[PASS]" : "[FAIL]") + " method " + c[1] + "." + c[2]);
+                foreach (var m in Mods) if (HasMethod(m, c[0], c[1])) { found = true; break; }
+                Console.WriteLine("  " + (found ? "[PASS]" : "[FAIL]") + " method " + c[0] + "." + c[1]);
                 if (!found) bad++;
             }
-            foreach (var c in fieldChecks)
+            string[][] gameFields =
+            {
+                new[] { "Ports1de.TouchGestureEngine", "state" },
+                new[] { "Ports1de.TouchGestureEngine", "lastMove" },
+                new[] { "PortUI.MobileTouchInput", "drawingTool" },
+                new[] { "PortUI.MobileTouchInput", "blockedTool" },
+            };
+            foreach (var c in gameFields)
             {
                 bool found = false;
-                foreach (var m in Mods) if (HasField(m, c[1], c[2])) { found = true; break; }
-                Console.WriteLine("  " + (found ? "[PASS]" : "[FAIL]") + " field " + c[1] + "." + c[2]);
+                foreach (var m in Mods) if (HasField(m, c[0], c[1])) { found = true; break; }
+                Console.WriteLine("  " + (found ? "[PASS]" : "[FAIL]") + " field " + c[0] + "." + c[1]);
                 if (!found) bad++;
             }
-            // The watchdog's "no finger down" source must exist in the real DLLs.
-            bool touchCountFound = false;
-            foreach (var m in Mods) if (HasProperty(m, "UnityEngine.Input", "touchCount")) { touchCountFound = true; break; }
-            Console.WriteLine("  " + (touchCountFound ? "[PASS]" : "[FAIL]") + " property UnityEngine.Input.touchCount");
-            if (!touchCountFound) bad++;
+
+            // Mod: down-count field + NoFingersActive method.
+            Module mod = null;
+            foreach (var m in Mods) if (m.Name == "WTIOUnifiedTouchFix") { mod = m; break; }
+            if (mod == null)
+            {
+                Console.WriteLine("  [FAIL] WTIOUnifiedTouchFix assembly not loaded (host must build the mod)");
+                bad++;
+            }
+            else
+            {
+                bool hasDown = HasField(mod, "AgentTouchFix.ColdStartGestureGuard", "_downCount");
+                Console.WriteLine("  " + (hasDown ? "[PASS]" : "[FAIL]") + " field AgentTouchFix.ColdStartGestureGuard._downCount");
+                if (!hasDown) bad++;
+                bool hasNoFingers = HasMethod(mod, "AgentTouchFix.ColdStartGestureGuard", "NoFingersActive");
+                Console.WriteLine("  " + (hasNoFingers ? "[PASS]" : "[FAIL]") + " method AgentTouchFix.ColdStartGestureGuard.NoFingersActive");
+                if (!hasNoFingers) bad++;
+            }
 
             LastGuardOk = bad == 0;
             return bad;
