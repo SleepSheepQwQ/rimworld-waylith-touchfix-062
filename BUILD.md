@@ -42,6 +42,8 @@ The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/
 - `host` (`.github/workflows/host.yml`): auto gate on push to `host/**`, `ci/fetch-dlls.sh`, or the workflow file itself. Runs `host/Host.csproj` over the real 0.0.62 DLLs with `System.Reflection.Metadata` static assertions. No game runtime, no Unity, no GPU. Exit code is the gate: 0 pass / 1 assertion failed / 2 harness could not run.
 - `Analyze` (`.github/workflows/analyze.yml`): manual dispatch, or push to `main` that touches `ci/analyze.sh`, `ci/fetch-dlls.sh`, or the workflow file itself. Pulls both 0.0.58 and 0.0.62 DLL sets, decompiles with `ilspycmd`, diffs, and uploads `decompile-058`, `decompile-062`, and `diff-058-062.txt`. By default it decompiles the touch-related DLLs only and skips the 15 MB `Assembly-CSharp.dll`; dispatch with `full=true` to include it. This is not a blocking build gate. ILSpy against `Waylith.dll` returning rc=70 is tolerated when decompiled output is present; a non-empty `.cs` set is still required.
 
+Each uploaded `decompile-*` artifact also contains a `types/` subdirectory per assembly with one pre-split `.cs` file per type, produced by `ci/split_types.sh`, so downstream readers can open a single type without grepping large files.
+
 Not wired into CI — do not claim these run:
 
 - `contract-0047`, `unit-tests`, and `build-devtools`: their scripts/directories are not tracked in this repo or are not connected to CI.

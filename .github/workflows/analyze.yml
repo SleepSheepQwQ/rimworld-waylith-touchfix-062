@@ -133,6 +133,15 @@ jobs:
           VERSIONS_LIST: ${{ steps.versions.outputs.versions_list || '0.0.58 0.0.62' }}
         run: bash ci/analyze.sh
 
+      - name: Split decompiled types
+        run: |
+          set -euo pipefail
+          for VER in 058 062; do
+            if [ -d "out/${VER}" ]; then
+              bash ci/split_types.sh "out/${VER}"
+            fi
+          done
+
       - name: Upload decompile-058
         if: steps.versions.outputs.include058 == 'true'
         uses: actions/upload-artifact@v4
