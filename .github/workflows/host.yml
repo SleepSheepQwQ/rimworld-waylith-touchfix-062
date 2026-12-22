@@ -53,7 +53,8 @@ jobs:
       - name: Stage mod assembly next to the game DLLs
         run: |
           set -euo pipefail
-          cp mod/bin/Release/WTIOUnifiedTouchFix.dll dlls/WTIOUnifiedTouchFix.dll
+          mkdir -p dlls/0.0.62
+          cp mod/bin/Release/WTIOUnifiedTouchFix.dll dlls/0.0.62/WTIOUnifiedTouchFix.dll
 
       - name: Run host static assertions
         run: |
