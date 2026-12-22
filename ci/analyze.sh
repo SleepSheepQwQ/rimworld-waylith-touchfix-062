@@ -14,7 +14,7 @@ declare -A OUTDIR=([0.0.58]=058 [0.0.62]=062)
 
 # Touch-related DLLs decompiled by default. Assembly-CSharp.dll is only added
 # when FULL is enabled (workflow_dispatch input full=true).
-DEFAULT_DLLS=(PortUI.dll ModCompatibility.dll Waylith.dll RimWorld.dll UnityStubs.dll 0Harmony.dll AndroidCompat.dll)
+DEFAULT_DLLS=(PortUI ModCompatibility Waylith RimWorld UnityStubs 0Harmony AndroidCompat)
 
 decompile_version() {
   local VER="$1"
@@ -33,10 +33,10 @@ decompile_version() {
 
   local ALLOWED=("${DEFAULT_DLLS[@]}")
   if [ "${FULL:-0}" = "1" ] || [ "${FULL:-0}" = "true" ]; then
-    ALLOWED+=("Assembly-CSharp.dll")
+    ALLOWED+=("Assembly-CSharp")
   fi
 
-  local DLL NAME ok a rc NONEMPTY CS
+  local DLL NAME ok a rc NONEMPTY CS COUNT=0
   for DLL in "${DLLS[@]}"; do
     NAME="$(basename "${DLL}" .dll)"
     ok=0
@@ -75,7 +75,13 @@ decompile_version() {
       echo "ERROR: ${DLL} decompiled with rc=0 but produced no non-empty .cs in ${OUT}/${NAME}" >&2
       return 1
     fi
+    COUNT=$((COUNT+1))
   done
+
+  if [ "${COUNT}" -eq 0 ]; then
+    echo "ERROR: no allowed DLLs matched in dlls/${VER}" >&2
+    return 1
+  fi
 }
 
 run_version() {
@@ -109,6 +115,11 @@ fi
 
 echo "Generating diff out/058 vs out/062..."
 diff -ru out/058 out/062 > diff-058-062.txt || true
+
+if [ ! -s diff-058-062.txt ]; then
+  echo "ERROR: diff-058-062.txt is empty; check the decompile set and inputs" >&2
+  exit 1
+fi
 
 echo "Diff summary:"
 wc -l diff-058-062.txt
