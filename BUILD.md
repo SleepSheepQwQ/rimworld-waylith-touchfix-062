@@ -39,7 +39,7 @@ The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/
 ## 1.29.0 change summary
 
 0.0.62-focused release: added the cold-start / stuck-gesture guard plus the
-experimental pinch zoom guard. The legacy 0.0.47 compatibility chain is retained in this branch.
+experimental pinch zoom guard, and removed the legacy 0.0.47 compatibility chain.
 
 ## CI gates (current, as of 2026-12-22)
 
