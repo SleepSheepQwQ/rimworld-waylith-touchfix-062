@@ -10,14 +10,10 @@ on:
   workflow_dispatch:
     inputs:
       versions:
-        description: 'Versions to decompile'
+        description: 'Versions to decompile (both|062|058)'
         required: false
         default: both
-        type: choice
-        options:
-          - both
-          - 062
-          - 058
+        type: string
       types:
         description: 'Comma-separated fully-qualified type names to decompile (per-type fast mode)'
         required: false
