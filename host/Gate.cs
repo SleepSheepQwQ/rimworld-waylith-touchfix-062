@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 
@@ -48,6 +49,9 @@ namespace Host
             fail += CheckDrawMeshInt(out int drawCalls);
             int guards = ReportGuiChain();
             fail += CheckEnqueueCallers(out int callers, out int sites, out int related);
+            fail += CheckGuardTargets();
+            fail += CheckGuardRegistrations();
+            fail += CheckNoUnityEngineRef();
 
             if (forceFail)
             {
@@ -63,6 +67,9 @@ namespace Host
                               + " assert2=INFO(phase-guards=" + guards + ")"
                               + " assert3=" + Status(LastEnqueueOk) + "(callers=" + callers + ", sites=" + sites
                               + ", related-instanced=" + related + ")"
+                              + " assert4=" + Status(LastGuardOk) + "(targets)"
+                              + " assert5=" + Status(LastRegOk) + "(registrations)"
+                              + " assert6=" + Status(LastNoUnityOk) + "(no-UnityEngine)"
                               + " selftest=" + (selfBroken == 0 ? "PASS" : "BROKEN"));
             Console.WriteLine(fail == 0 ? "RESULT: PASS" : "RESULT: FAIL (" + fail + " failing assertion(s))");
             return fail == 0 ? 0 : 1;
@@ -72,6 +79,9 @@ namespace Host
 
         static bool LastDrawOk;
         static bool LastEnqueueOk;
+        static bool LastGuardOk;
+        static bool LastRegOk;
+        static bool LastNoUnityOk;
 
         // ---------------------------------------------------------------- self test
 
@@ -433,6 +443,271 @@ namespace Host
             if (token == 0) return null;
             try { return m.Describe(MetadataTokens.EntityHandle(token)); }
             catch { return null; }
+        }
+
+        // ---------------------------------------------------------------- helpers for 0.0.62 guard asserts
+
+
+
+        static string NormType(string t)
+        {
+            int sp = t.IndexOf(' ');
+            if (sp >= 0) t = t.Substring(0, sp);
+            t = t.ToLowerInvariant();
+            if (t == "int32" || t == "int") return "int";
+            if (t == "single" || t == "float") return "float";
+            if (t == "boolean" || t == "bool") return "bool";
+            if (t == "object" || t == "class") return "obj";
+            if (t.StartsWith("system.")) return t.Substring(7);
+            return t;
+        }
+
+        // Compare a method signature (e.g. "Enqueue(int32, single, single)") against
+        // an expected name and normalized parameter types. Returns true on a match.
+        static bool SigMatches(string sig, string name, params string[] expectedTypes)
+        {
+            if (sig == null) return false;
+            int open = sig.IndexOf('(');
+            int close = sig.IndexOf(')');
+            if (open < 0 || close < 0 || open >= close) return false;
+            string head = sig.Substring(0, open).Trim();
+            int colon = head.LastIndexOf("::");
+            string methodName = colon >= 0 ? head.Substring(colon + 2).Trim() : head;
+            if (methodName != name) return false;
+            string body = sig.Substring(open + 1, close - open - 1).Trim();
+            if (body.Length == 0) return expectedTypes.Length == 0;
+            var got = body.Split(',');
+            if (got.Length != expectedTypes.Length) return false;
+            for (int i = 0; i < got.Length; i++)
+            {
+                if (NormType(got[i].Trim()) != expectedTypes[i]) return false;
+            }
+            return true;
+        }
+
+        static string FirstSignature(List<Module> mods, string typeFullName, string methodName)
+        {
+            foreach (var m in mods)
+                foreach (var h in Meta.Methods(m, typeFullName, methodName))
+                    return m.MethodSignature(h);
+            return null;
+        }
+
+        static bool HasMethod(Module m, string typeFullName, string methodName)
+        {
+            foreach (var h in Meta.Methods(m, typeFullName, methodName)) return true;
+            return false;
+        }
+
+        static bool HasField(Module m, string typeFullName, string fieldName)
+        {
+            foreach (var th in m.Md.TypeDefinitions)
+            {
+                if (typeFullName != null && m.TypeName(th) != typeFullName) continue;
+                var td = m.Md.GetTypeDefinition(th);
+                foreach (var fh in td.GetFields())
+                {
+                    if (m.Md.GetString(m.Md.GetFieldDefinition(fh).Name) == fieldName) return true;
+                }
+            }
+            return false;
+        }
+
+        static bool ModuleHasType(Module m, string typeFullName)
+        {
+            foreach (var th in m.Md.TypeDefinitions)
+                if (m.TypeName(th) == typeFullName) return true;
+            return false;
+        }
+
+        static bool ModuleHasMethod(Module m, string typeFullName, string methodName)
+        {
+            return HasMethod(m, typeFullName, methodName);
+        }
+
+        static bool ModuleReferencesUnityEngine(Module m)
+        {
+            foreach (var rh in m.Md.AssemblyReferences)
+            {
+                var ar = m.Md.GetAssemblyReference(rh);
+                string n = m.Md.GetString(ar.Name);
+                if (n == "UnityEngine" || n == "UnityEngine.CoreModule") return true;
+            }
+            return false;
+        }
+
+
+        static bool HasProperty(Module m, string typeFullName, string propName)
+        {
+            foreach (var th in m.Md.TypeDefinitions)
+            {
+                if (typeFullName != null && m.TypeName(th) != typeFullName) continue;
+                var td = m.Md.GetTypeDefinition(th);
+                foreach (var ph in td.GetProperties())
+                {
+                    if (m.Md.GetString(m.Md.GetPropertyDefinition(ph).Name) == propName) return true;
+                }
+            }
+            return false;
+        }
+
+        // ---------------------------------------------------------------- assert 4
+
+        // The 0.0.62 guard binds to game members that must exist, and the mod must carry its
+        // own down-count field and the NoFingersActive method (the mod assembly is loaded by
+        // the host workflow, which builds it first).
+        static int CheckGuardTargets()
+        {
+            Console.WriteLine();
+            Console.WriteLine("=== ASSERT 4 (hard): guard targets exist in game + mod ===");
+            int bad = 0;
+
+            // Game DLL targets.
+            string[][] gameChecks =
+            {
+                new[] { "Ports1de.TouchGestureEngine", "Advance" },
+                new[] { "Ports1de.TouchGestureEngine", "Move" },
+                new[] { "PortUI.MobileTouchInput", "Process" },
+                new[] { "PortUI.MobileTouchInput", "Enqueue" },
+            };
+            foreach (var c in gameChecks)
+            {
+                bool found = false;
+                foreach (var m in Mods) if (HasMethod(m, c[0], c[1])) { found = true; break; }
+                Console.WriteLine("  " + (found ? "[PASS]" : "[FAIL]") + " method " + c[0] + "." + c[1]);
+                if (!found) bad++;
+            }
+            string[][] gameFields =
+            {
+                new[] { "Ports1de.TouchGestureEngine", "state" },
+                new[] { "Ports1de.TouchGestureEngine", "lastMove" },
+                new[] { "PortUI.MobileTouchInput", "drawingTool" },
+                new[] { "PortUI.MobileTouchInput", "blockedTool" },
+            };
+            foreach (var c in gameFields)
+            {
+                bool found = false;
+                foreach (var m in Mods) if (HasField(m, c[0], c[1])) { found = true; break; }
+                Console.WriteLine("  " + (found ? "[PASS]" : "[FAIL]") + " field " + c[0] + "." + c[1]);
+                if (!found) bad++;
+            }
+
+            // Verify the exact signatures the guard patches bind to (parameter types, not
+            // just method names) so a signature drift fails the gate.
+            var enqueueSig = FirstSignature(Mods, "PortUI.MobileTouchInput", "Enqueue");
+            Console.WriteLine("  Enqueue signature: " + (enqueueSig ?? "(not found)"));
+            if (enqueueSig == null || !SigMatches(enqueueSig, "Enqueue", "int", "float", "float"))
+            { bad++; Console.WriteLine("  [FAIL] Enqueue signature is not Enqueue(int, float, float): " + enqueueSig); }
+            var processSig = FirstSignature(Mods, "PortUI.MobileTouchInput", "Process");
+            Console.WriteLine("  Process signature: " + (processSig ?? "(not found)"));
+            if (processSig == null || !SigMatches(processSig, "Process", "bool"))
+            { bad++; Console.WriteLine("  [FAIL] Process signature is not Process(bool): " + processSig); }
+
+            // Mod: down-count field + NoFingersActive method.
+            Module mod = null;
+            foreach (var m in Mods) if (m.Name == "WTIOUnifiedTouchFix") { mod = m; break; }
+            if (mod == null)
+            {
+                Console.WriteLine("  [FAIL] WTIOUnifiedTouchFix assembly not loaded (host must build the mod)");
+                bad++;
+            }
+            else
+            {
+                bool hasDown = HasField(mod, "AgentTouchFix.ColdStartGestureGuard", "_downCount");
+                Console.WriteLine("  " + (hasDown ? "[PASS]" : "[FAIL]") + " field AgentTouchFix.ColdStartGestureGuard._downCount");
+                if (!hasDown) bad++;
+                bool hasNoFingers = HasMethod(mod, "AgentTouchFix.ColdStartGestureGuard", "NoFingersActive");
+                Console.WriteLine("  " + (hasNoFingers ? "[PASS]" : "[FAIL]") + " method AgentTouchFix.ColdStartGestureGuard.NoFingersActive");
+                if (!hasNoFingers) bad++;
+
+                // Invoke the mod's own resolvers with the game assemblies loaded, so a
+                // wrong namespaced name turns red here instead of silently failing at runtime.
+                foreach (var r in new[] { "ResolveEngine", "ResolveMobileInput" })
+                {
+                    bool ok = false;
+                    string why = "not invoked";
+                    try
+                    {
+                        string dir = System.IO.Path.GetDirectoryName(mod.File);
+                        foreach (var dep in new[] { "PortUI.dll", "Assembly-CSharp.dll", "RimWorld.dll", "UnityStubs.dll", "0Harmony.dll" })
+                        {
+                            string p = Path.Combine(dir, dep);
+                            if (File.Exists(p)) { try { Assembly.LoadFrom(p); } catch { } }
+                        }
+                        string modPath = Path.Combine(dir, "WTIOUnifiedTouchFix.dll");
+                        var modAsm = File.Exists(modPath) ? Assembly.LoadFrom(modPath) : null;
+                        var resolver = modAsm?.GetType("AgentTouchFix.ColdStartGestureGuard")?.GetMethod(r, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                        if (resolver != null)
+                        {
+                            object result = resolver.Invoke(null, null);
+                            ok = result != null;
+                            why = ok ? "resolved" : "returned null";
+                        }
+                        else why = "resolver method not found";
+                    }
+                    catch (Exception e) { why = "invoke threw: " + e.GetType().Name; }
+                    Console.WriteLine("  " + (ok ? "[PASS]" : "[FAIL]") + " resolver ColdStartGestureGuard." + r + " (" + why + ")");
+                    if (!ok) bad++;
+                }
+            }
+
+            LastGuardOk = bad == 0;
+            return bad;
+        }
+
+        // ---------------------------------------------------------------- assert 5
+
+        // The new guard must actually be compiled into the mod assembly with its patch methods.
+        static int CheckGuardRegistrations()
+        {
+            Console.WriteLine();
+            Console.WriteLine("=== ASSERT 5 (hard): ColdStartGestureGuard present with its patch methods ===");
+            int bad = 0;
+            Module mod = null;
+            foreach (var m in Mods) if (m.Name == "WTIOUnifiedTouchFix") { mod = m; break; }
+            if (mod == null)
+            {
+                Console.WriteLine("  [FAIL] WTIOUnifiedTouchFix assembly not found");
+                bad++;
+                LastRegOk = false;
+                return bad;
+            }
+            bool hasType = ModuleHasType(mod, "AgentTouchFix.ColdStartGestureGuard");
+            Console.WriteLine("  " + (hasType ? "[PASS]" : "[FAIL]") + " type AgentTouchFix.ColdStartGestureGuard");
+            if (!hasType) bad++;
+            string[][] methods =
+            {
+                new[] { "AgentTouchFix.ColdStartGestureGuard", "Advance_Postfix" },
+                new[] { "AgentTouchFix.ColdStartGestureGuard", "Process_Postfix" },
+                new[] { "AgentTouchFix.ColdStartGestureGuard", "Move_Prefix" },
+            };
+            foreach (var mm in methods)
+            {
+                bool found = HasMethod(mod, mm[0], mm[1]);
+                Console.WriteLine("  " + (found ? "[PASS]" : "[FAIL]") + " method " + mm[0] + "." + mm[1]);
+                if (!found) bad++;
+            }
+            LastRegOk = bad == 0;
+            return bad;
+        }
+
+        // ---------------------------------------------------------------- assert 6
+
+        // The mod must not reference UnityEngine at compile time (CI guard).
+        static int CheckNoUnityEngineRef()
+        {
+            Console.WriteLine();
+            Console.WriteLine("=== ASSERT 6 (hard): mod assembly does not reference UnityEngine ===");
+            int bad = 0;
+            foreach (var m in Mods)
+            {
+                if (m.Name != "WTIOUnifiedTouchFix") continue;
+                bool refs = ModuleReferencesUnityEngine(m);
+                Console.WriteLine("  " + (refs ? "[FAIL]" : "[PASS]") + " WTIOUnifiedTouchFix references UnityEngine: " + refs);
+                if (refs) bad++;
+            }
+            LastNoUnityOk = bad == 0;
+            return bad;
         }
     }
 }

@@ -9,6 +9,16 @@ on:
       - .github/workflows/analyze.yml
   workflow_dispatch:
     inputs:
+      versions:
+        description: 'Versions to decompile (both|062|058)'
+        required: false
+        default: both
+        type: string
+      types:
+        description: 'Comma-separated fully-qualified type names to decompile (per-type fast mode)'
+        required: false
+        default: ''
+        type: string
       full:
         description: 'Decompile Assembly-CSharp.dll (full analysis)'
         required: false
@@ -22,6 +32,8 @@ jobs:
   analyze:
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    env:
+      ILSPY_VERSION: '11.2.0.10050'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -31,10 +43,73 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - name: Determine versions
+        id: versions
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            V="${{ inputs.versions }}"
+            T="${{ inputs.types }}"
+          else
+            V="both"
+            T=""
+          fi
+          # types mode implies 062-only unless versions explicitly says otherwise
+          if [ -n "$T" ]; then
+            case "$V" in
+              058) include058=true;  include062=false ;;
+              *)   include058=false; include062=true  ;;
+            esac
+          else
+            case "$V" in
+              both) include058=true; include062=true ;;
+              062)  include058=false; include062=true ;;
+              058)  include058=true; include062=false ;;
+              *)    include058=true; include062=true ;;
+            esac
+          fi
+          # Resolve the concrete version list to hand to analyze.sh
+          VLIST=""
+          [ "$include058" = "true" ] && VLIST="0.0.58 $VLIST"
+          [ "$include062" = "true" ] && VLIST="$VLIST 0.0.62"
+          VLIST="${VLIST# }"
+          echo "include058=$include058" >> "$GITHUB_OUTPUT"
+          echo "include062=$include062" >> "$GITHUB_OUTPUT"
+          echo "versions=$V" >> "$GITHUB_OUTPUT"
+          echo "types=$T" >> "$GITHUB_OUTPUT"
+          echo "versions_list=$VLIST" >> "$GITHUB_OUTPUT"
+
+      - name: Restore ilspycmd cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.dotnet/tools
+          key: ilspy-${{ env.ILSPY_VERSION }}
+          restore-keys: ilspy-
+
+      - name: Restore DLLs 0.0.58
+        id: cache058
+        if: steps.versions.outputs.include058 == 'true'
+        uses: actions/cache@v4
+        with:
+          path: dlls/0.0.58
+          key: dlls-0.0.58-v0.0.58
+          restore-keys: dlls-0.0.58-
+
       - name: Fetch DLLs 0.0.58
+        if: steps.versions.outputs.include058 == 'true' && steps.cache058.outputs.cache-hit != 'true'
         run: bash ci/fetch-dlls.sh v0.0.58 dlls/0.0.58
 
+      - name: Restore DLLs 0.0.62
+        id: cache062
+        if: steps.versions.outputs.include062 == 'true'
+        uses: actions/cache@v4
+        with:
+          path: dlls/0.0.62
+          key: dlls-0.0.62-v0.0.62
+          restore-keys: dlls-0.0.62-
+
       - name: Fetch DLLs 0.0.62
+        if: steps.versions.outputs.include062 == 'true' && steps.cache062.outputs.cache-hit != 'true'
         run: bash ci/fetch-dlls.sh v0.0.62 dlls/0.0.62
 
       - name: Add 4G swap (avoid OOM on Assembly-CSharp decompile)
@@ -52,22 +127,44 @@ jobs:
 
       - name: Decompile and diff
         env:
-          FULL: ${{ inputs.full }}
+          FULL: ${{ inputs.full || 'false' }}
+          VERSIONS: ${{ inputs.versions || 'both' }}
+          TYPES: ${{ inputs.types || '' }}
+          VERSIONS_LIST: ${{ steps.versions.outputs.versions_list || '0.0.58 0.0.62' }}
         run: bash ci/analyze.sh
 
+      - name: Split decompiled types
+        run: |
+          set -euo pipefail
+          for VER in 058 062; do
+            if [ -d "out/${VER}" ]; then
+              python3 ci/split_types.py "out/${VER}"
+            fi
+          done
+
       - name: Upload decompile-058
+        if: steps.versions.outputs.include058 == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: decompile-058
           path: out/058
 
       - name: Upload decompile-062
+        if: steps.versions.outputs.include062 == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: decompile-062
           path: out/062
+      - name: Upload build log
+        if: steps.versions.outputs.include062 == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-062
+          path: out/062-build.log
+          if-no-files-found: warn
 
       - name: Upload diff-058-062
+        if: steps.versions.outputs.include058 == 'true' && steps.versions.outputs.include062 == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: diff-058-062

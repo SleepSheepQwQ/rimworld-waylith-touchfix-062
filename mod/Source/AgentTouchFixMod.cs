@@ -431,10 +431,10 @@ namespace AgentTouchFix
                     -1, ref ok, ref skipped, ref failed);
             }
 
-            // 0.0.47 touch flows through PortUI.MobileTouchInput.Enqueue(int signal, ...). The
+            // 0.0.62 touch flows through PortUI.MobileTouchInput.Enqueue(int signal, ...). The
             // argument is a Ports1de.TouchSignal resolved by name; legacy MotionEvent is accepted.
             Add("PortUI.MobileTouchInput.Enqueue", () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Enqueue"),
-                MI(typeof(TooltipPatches), "Touch_Prefix"), MI(typeof(TooltipPatches), "Touch_Postfix"),
+                MI(typeof(TooltipPatches), "Touch_Prefix"), null,
                 -1, ref ok, ref skipped, ref failed);
 
             // Vanilla FloatMenu and MainTabWindow deliberately keep absorbInputAroundWindow=false,
@@ -481,9 +481,26 @@ namespace AgentTouchFix
                 () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Enqueue"),
                 MI(typeof(EdgeScrollFix), "Enqueue_Prefix"), null, -1, ref ok, ref skipped, ref failed);
 
+            Add("PortUI.MobileTouchInput.Enqueue",
+                () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Enqueue"),
+                MI(typeof(ColdStartGestureGuard), "Enqueue_Prefix"), null, -1, ref ok, ref skipped, ref failed);
+
             Add("PortUI.LegacyMobileControls.TouchEdgeScroll",
                 () => Refl.M(Refl.TPrefer("PortUI", "PortUI.LegacyMobileControls"), "TouchEdgeScroll"),
                 MI(typeof(EdgeScrollFix), "TouchEdgeScroll_Prefix"), null, -1, ref ok, ref skipped, ref failed);
+
+            // Waylith 0.0.62 cold-start / stuck-gesture guard (ColdStartGestureGuard).
+            Add("PortUI.TouchGestureEngine.Advance",
+                () => Refl.M(Refl.TPrefer("PortUI", "PortUI.TouchGestureEngine"), "Advance"),
+                null, MI(typeof(ColdStartGestureGuard), "Advance_Postfix"), -1, ref ok, ref skipped, ref failed);
+
+            Add("PortUI.TouchGestureEngine.Move",
+                () => Refl.M(Refl.TPrefer("PortUI", "PortUI.TouchGestureEngine"), "Move"),
+                MI(typeof(ColdStartGestureGuard), "Move_Prefix"), null, -1, ref ok, ref skipped, ref failed);
+
+            Add("PortUI.MobileTouchInput.Process",
+                () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Process"),
+                null, MI(typeof(ColdStartGestureGuard), "Process_Postfix"), -1, ref ok, ref skipped, ref failed);
 
             // v9: NO AndroidMemoryAndGcGovernor patch of any kind. v7 skipped the second of the two
             // texture releases a pressure event produced and v8 answered TRIM_MEMORY_UI_HIDDEN(20)

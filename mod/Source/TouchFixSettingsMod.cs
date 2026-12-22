@@ -16,6 +16,8 @@ namespace AgentTouchFix
         public volatile bool mouseFixEnabled = true;
         public volatile bool lifecycleEnabled = true;
         public volatile bool pickFixEnabled = true;
+        public volatile bool guardEnabled = true;
+        public volatile bool pinchGuardEnabled = false;
         public volatile bool diagnosticLoggingEnabled = false;
         public override void ExposeData()
         {
@@ -55,6 +57,12 @@ namespace AgentTouchFix
             bool pickFixEnabledValue = pickFixEnabled;
             Scribe_Values.Look(ref pickFixEnabledValue, "pickFixEnabled", true);
             pickFixEnabled = pickFixEnabledValue;
+            bool guardEnabledValue = guardEnabled;
+            Scribe_Values.Look(ref guardEnabledValue, "guardEnabled", true);
+            guardEnabled = guardEnabledValue;
+            bool pinchGuardEnabledValue = pinchGuardEnabled;
+            Scribe_Values.Look(ref pinchGuardEnabledValue, "pinchGuardEnabled", false);
+            pinchGuardEnabled = pinchGuardEnabledValue;
             bool diagnosticLoggingEnabledValue = diagnosticLoggingEnabled;
             Scribe_Values.Look(ref diagnosticLoggingEnabledValue, "diagnosticLoggingEnabled", false);
             diagnosticLoggingEnabled = diagnosticLoggingEnabledValue;
@@ -75,6 +83,8 @@ namespace AgentTouchFix
         internal static bool LifecycleEnabled => settings == null || settings.lifecycleEnabled;
         internal static bool MouseFixEnabled => settings == null || settings.mouseFixEnabled;
         internal static bool PickFixEnabled => settings == null || settings.pickFixEnabled;
+        internal static bool GuardEnabled => settings == null || settings.guardEnabled;
+        internal static bool PinchGuardEnabled => settings != null && settings.pinchGuardEnabled;
         internal static bool DiagnosticLoggingEnabled => settings != null && settings.diagnosticLoggingEnabled;
         public TouchFixSettingsMod(ModContentPack content) : base(content) { settings = GetSettings<TouchFixSettings>(); }
         public override string SettingsCategory() => "WTIO_Settings_Category".Translate();
@@ -149,6 +159,18 @@ namespace AgentTouchFix
             if (DrawSwitch(new Rect(x, y, w, h), "WTIO_Settings_PrecisePick".Translate(), PickFixEnabled))
             {
                 settings.pickFixEnabled = !settings.pickFixEnabled;
+                WriteSettings();
+            }
+            y += h + 3f;
+            if (DrawSwitch(new Rect(x, y, w, h), "WTIO_Settings_Guard".Translate(), GuardEnabled))
+            {
+                settings.guardEnabled = !settings.guardEnabled;
+                WriteSettings();
+            }
+            y += h + 3f;
+            if (DrawSwitch(new Rect(x, y, w, h), "WTIO_Settings_Pinch".Translate(), PinchGuardEnabled))
+            {
+                settings.pinchGuardEnabled = !settings.pinchGuardEnabled;
                 WriteSettings();
             }
             y += h + 3f;

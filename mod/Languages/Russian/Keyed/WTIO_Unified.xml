@@ -11,6 +11,8 @@
   <WTIO_Settings_DoubleTap>Двойное нажатие по постройкам</WTIO_Settings_DoubleTap>
   <WTIO_Settings_MouseRelease>Старое освобождение кнопок мыши</WTIO_Settings_MouseRelease>
   <WTIO_Settings_PrecisePick>Точный выбор объектов</WTIO_Settings_PrecisePick>
+  <WTIO_Settings_Guard>Охранник холодного пуска / застревания жестов</WTIO_Settings_Guard>
+  <WTIO_Settings_Pinch>Охранник масштабирования pinch (эксперимент)</WTIO_Settings_Pinch>
   <WTIO_Settings_Lifecycle>Старое восстановление жизненного цикла</WTIO_Settings_Lifecycle>
   <WTIO_Settings_Logging>Запись диагностического журнала (по умолчанию выкл.)</WTIO_Settings_Logging>
   <WTIO_Settings_On>Вкл</WTIO_Settings_On>

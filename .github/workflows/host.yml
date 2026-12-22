@@ -38,6 +38,14 @@ jobs:
       - name: Fetch runtime DLLs
         run: bash ci/fetch-dlls.sh v0.0.62
 
+      - name: Build the mod (so its assembly can be asserted)
+        run: dotnet build mod/AgentTouchFix.csproj -c Release -v minimal
+
+      - name: Stage mod assembly next to the game DLLs
+        run: |
+          set -euo pipefail
+          cp mod/bin/Release/WTIOUnifiedTouchFix.dll dlls/WTIOUnifiedTouchFix.dll
+
       - name: Run host static assertions
         run: |
           set -euo pipefail
