@@ -26,6 +26,13 @@ case "${VERSIONS}" in
   *)    VERSIONS_LIST=(0.0.58 0.0.62) ;;
 esac
 
+# types mode: comma-separated fully-qualified type names. When set, only the
+# selected type(s) are extracted from the 062 DLL set via `ilspycmd -t`.
+TYPES="${TYPES:-}"
+if [ -n "${TYPES}" ]; then
+  IFS=',' read -r -a TYPE_LIST <<< "${TYPES}"
+fi
+
 decompile_version() {
   local VER="$1"
   local OUT
@@ -94,16 +101,85 @@ decompile_version() {
   fi
 }
 
+# Extract a single fully-qualified type from one DLL. Returns 0 on success.
+extract_type() {
+  local DLL="$1"
+  local TYPE="$2"
+  local OUTDIR="$3"
+  local NAME
+  NAME="$(basename "${DLL}" .dll)"
+  local DEST="${OUTDIR}/${NAME}"
+  mkdir -p "${DEST}"
+  local CS="${DEST}/${TYPE}.cs"
+  rm -f "${CS}"
+  if "${ILSPY}" -t "${TYPE}" "${DLL}" >"${CS}" 2>/dev/null; then
+    if [ -s "${CS}" ]; then
+      return 0
+    fi
+  fi
+  rm -f "${CS}"
+  return 1
+}
+
+decompile_types() {
+  local VER="$1"
+  local OUT
+  OUT="out/${OUTDIR[$VER]}"
+  rm -rf "${OUT}"
+  mkdir -p "${OUT}"
+
+  shopt -s nullglob
+  local DLLS=(dlls/"${VER}"/*.dll)
+  shopt -u nullglob
+  if [ ${#DLLS[@]} -eq 0 ]; then
+    echo "ERROR: no DLLs found in dlls/${VER}" >&2
+    return 1
+  fi
+
+  local TYPE DLL FOUND=0
+  local INDEX="${OUT}/index.txt"
+  : > "${INDEX}"
+  for TYPE in "${TYPE_LIST[@]}"; do
+    FOUND=0
+    for DLL in "${DLLS[@]}"; do
+      if extract_type "${DLL}" "${TYPE}" "${OUT}"; then
+        local CS
+        CS="out/${OUTDIR[$VER]}/$(basename "${DLL}" .dll)/${TYPE}.cs"
+        local LINES
+        LINES=$(wc -l < "${CS}" 2>/dev/null || echo 0)
+        echo "${TYPE} -> ${CS} (${LINES} lines)" >> "${INDEX}"
+        echo "OK: ${TYPE} from $(basename "${DLL}" .dll)"
+        FOUND=1
+        break
+      fi
+    done
+    if [ "${FOUND}" -eq 0 ]; then
+      echo "WARN: type ${TYPE} not found in any DLL of ${VER}" >&2
+    fi
+  done
+  echo "index written: ${INDEX}"
+}
+
 run_version() {
   local VER="$1"
   local LOG="out/${OUTDIR[$VER]}-build.log"
   mkdir -p out
-  if decompile_version "${VER}" >"${LOG}" 2>&1; then
-    echo "OK: ${VER} decompiled (log: ${LOG})"
+  if [ -n "${TYPES}" ]; then
+    if decompile_types "${VER}" >"${LOG}" 2>&1; then
+      echo "OK: ${VER} types extracted (log: ${LOG})"
+    else
+      echo "FAIL: ${VER} type extraction failed; dumping log:" >&2
+      cat "${LOG}" >&2
+      return 1
+    fi
   else
-    echo "FAIL: ${VER} decompilation failed; dumping log:" >&2
-    cat "${LOG}" >&2
-    return 1
+    if decompile_version "${VER}" >"${LOG}" 2>&1; then
+      echo "OK: ${VER} decompiled (log: ${LOG})"
+    else
+      echo "FAIL: ${VER} decompilation failed; dumping log:" >&2
+      cat "${LOG}" >&2
+      return 1
+    fi
   fi
 }
 
@@ -121,11 +197,11 @@ for PID in "${PIDS[@]}"; do
 done
 
 if [ "${FAILED}" -ne 0 ]; then
-  echo "ERROR: one or more versions failed decompilation" >&2
+  echo "ERROR: one or more versions failed" >&2
   exit 1
 fi
 
-if [ "${#VERSIONS_LIST[@]}" -eq 2 ]; then
+if [ "${#VERSIONS_LIST[@]}" -eq 2 ] && [ -z "${TYPES}" ]; then
   echo "Generating diff out/058 vs out/062..."
   diff -ru out/058 out/062 > diff-058-062.txt || true
 
@@ -137,5 +213,5 @@ if [ "${#VERSIONS_LIST[@]}" -eq 2 ]; then
   echo "Diff summary:"
   wc -l diff-058-062.txt
 else
-  echo "Skipping diff (single version selected: ${VERSIONS})"
+  echo "Skipping diff (single version or types mode selected)"
 fi

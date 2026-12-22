@@ -18,6 +18,11 @@ on:
           - both
           - 062
           - 058
+      types:
+        description: 'Comma-separated fully-qualified type names to decompile (per-type fast mode)'
+        required: false
+        default: ''
+        type: string
       full:
         description: 'Decompile Assembly-CSharp.dll (full analysis)'
         required: false
@@ -48,18 +53,29 @@ jobs:
           set -euo pipefail
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             V="${{ inputs.versions }}"
+            T="${{ inputs.types }}"
           else
             V="both"
+            T=""
           fi
-          case "$V" in
-            both) include058=true; include062=true ;;
-            062)  include058=false; include062=true ;;
-            058)  include058=true; include062=false ;;
-            *)    include058=true; include062=true ;;
-          esac
+          # types mode implies 062-only unless versions explicitly says otherwise
+          if [ -n "$T" ]; then
+            case "$V" in
+              058) include058=true;  include062=false ;;
+              *)   include058=false; include062=true  ;;
+            esac
+          else
+            case "$V" in
+              both) include058=true; include062=true ;;
+              062)  include058=false; include062=true ;;
+              058)  include058=true; include062=false ;;
+              *)    include058=true; include062=true ;;
+            esac
+          fi
           echo "include058=$include058" >> "$GITHUB_OUTPUT"
           echo "include062=$include062" >> "$GITHUB_OUTPUT"
           echo "versions=$V" >> "$GITHUB_OUTPUT"
+          echo "types=$T" >> "$GITHUB_OUTPUT"
 
       - name: Restore ilspycmd cache
         uses: actions/cache@v4
@@ -111,6 +127,7 @@ jobs:
         env:
           FULL: ${{ inputs.full || 'false' }}
           VERSIONS: ${{ inputs.versions || 'both' }}
+          TYPES: ${{ inputs.types || '' }}
         run: bash ci/analyze.sh
 
       - name: Upload decompile-058
