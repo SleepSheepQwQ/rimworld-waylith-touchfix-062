@@ -626,7 +626,9 @@ namespace Host
                     {
                         dragBoxFound = true;
                         var td = m.Md.GetTypeDefinition(th);
-                        dragBoxIsValueType = td.IsValueType;
+                        var baseType = td.GetBaseType();
+                        string baseName = baseType.IsNil ? "" : Describe(m, (int)MetadataTokens.GetToken(baseType));
+                        dragBoxIsValueType = baseName == "System.ValueType" || baseName == "System.Enum";
                         break;
                     }
                 }
