@@ -1,0 +1,65 @@
+name: host
+
+# Static assertion suite over the real rimworld-waylith binaries (host/). No game runtime,
+# no Unity, no GPU: it reads dlls/*.dll with System.Reflection.Metadata only. Exit code is
+# the result (0 pass / 1 assertion failed / 2 harness could not run), so a red job is the
+# gate, not the log text.
+on:
+  workflow_dispatch:
+    inputs:
+      demo_fail:
+        description: 'Flip assert 1 to FAIL to prove the exit code turns the job red'
+        required: false
+        default: 'false'
+  push:
+    paths:
+      - 'host/**'
+      - 'ci/fetch-dlls.sh'
+      - '.github/workflows/host.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: host-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Fetch runtime DLLs
+        run: bash ci/fetch-dlls.sh v0.0.62
+
+      - name: Run host static assertions
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.demo_fail }}" = "true" ]; then
+            dotnet run --project host/Host.csproj -c Release -- --force-fail > host-assertions.log 2>&1
+          else
+            dotnet run --project host/Host.csproj -c Release > host-assertions.log 2>&1
+          fi
+
+      - name: Append summary
+        if: always()
+        run: |
+          {
+            echo "## host — static assertions"
+            echo ""
+            tail -n 20 host-assertions.log >> "$GITHUB_STEP_SUMMARY"
+          } || true
+
+      - name: Upload host assertions log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-assertions
+          path: host-assertions.log
+          if-no-files-found: error
