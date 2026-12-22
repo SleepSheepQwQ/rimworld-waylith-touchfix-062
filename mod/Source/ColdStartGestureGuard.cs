@@ -71,15 +71,24 @@ namespace AgentTouchFix
 
         // ---------------------------------------------------------------- helpers
 
-        private static Type Engine()
+        internal static Type ResolveEngine()
         {
-            return Refl.TPrefer("Ports1de", "Ports1de.TouchGestureEngine");
+            Type t = Refl.TPrefer("Ports1de", "Ports1de.TouchGestureEngine");
+            if (!_engineLogged) { _engineLogged = true; (t != null ? Refl.Info : Refl.Warn)("WTIO guard: engine " + (t != null ? "resolved" : "NOT resolved")); }
+            return t;
         }
 
-        private static Type MobileTouchInput()
+        internal static Type ResolveMobileInput()
         {
-            return Refl.TPrefer("PortUI", "PortUI.MobileTouchInput");
+            Type t = Refl.TPrefer("PortUI", "PortUI.MobileTouchInput");
+            if (!_mobileLogged) { _mobileLogged = true; (t != null ? Refl.Info : Refl.Warn)("WTIO guard: mobile input " + (t != null ? "resolved" : "NOT resolved")); }
+            return t;
         }
+
+        private static Type Engine() => ResolveEngine();
+        private static Type MobileInput() => ResolveMobileInput();
+        private static bool _engineLogged;
+        private static bool _mobileLogged;
 
         private static object ReadState(object engine)
         {
@@ -197,7 +206,7 @@ namespace AgentTouchFix
         {
             try
             {
-                Type mti = MobileTouchInput();
+                Type mti = MobileInput();
                 if (mti != null)
                 {
                     string[] fields = { "drawingTool", "blockedTool", "ready", "nativeTarget" };
@@ -284,7 +293,7 @@ namespace AgentTouchFix
 
         private static void WatchdogToolState()
         {
-            Type mti = MobileTouchInput();
+            Type mti = MobileInput();
             if (mti == null) return;
             FieldInfo drawing = Refl.F(mti, "drawingTool");
             FieldInfo blocked = Refl.F(mti, "blockedTool");
@@ -348,7 +357,9 @@ namespace AgentTouchFix
                 object box = dragBox.GetValue(selector);
                 if (box == null) return;
                 FieldInfo active = Refl.F(box.GetType(), "active");
-                if (active != null) active.SetValue(box, false);
+                if (active == null) return;
+                active.SetValue(box, false);
+                if (dragBox.FieldType.IsValueType) dragBox.SetValue(selector, box);   // write value types back
             }
             catch { }
         }

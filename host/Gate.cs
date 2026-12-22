@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 
@@ -558,10 +559,12 @@ namespace Host
             // just method names) so a signature drift fails the gate.
             var enqueueSig = FirstSignature(Mods, "PortUI.MobileTouchInput", "Enqueue");
             Console.WriteLine("  Enqueue signature: " + (enqueueSig ?? "(not found)"));
-            if (enqueueSig == null || !enqueueSig.Contains("(int, float, float)")) { bad++; Console.WriteLine("  [FAIL] Enqueue signature is not Enqueue(int, float, float)"); }
+            if (enqueueSig == null || !enqueueSig.Contains("(int32, single, single)"))
+            { bad++; Console.WriteLine("  [FAIL] Enqueue signature is not Enqueue(int32, single, single): " + enqueueSig); }
             var processSig = FirstSignature(Mods, "PortUI.MobileTouchInput", "Process");
             Console.WriteLine("  Process signature: " + (processSig ?? "(not found)"));
-            if (processSig == null || !processSig.Contains("(bool)")) { bad++; Console.WriteLine("  [FAIL] Process signature is not Process(bool)"); }
+            if (processSig == null || !processSig.Contains("(bool)"))
+            { bad++; Console.WriteLine("  [FAIL] Process signature is not Process(bool): " + processSig); }
 
             // Mod: down-count field + NoFingersActive method.
             Module mod = null;
@@ -579,7 +582,58 @@ namespace Host
                 bool hasNoFingers = HasMethod(mod, "AgentTouchFix.ColdStartGestureGuard", "NoFingersActive");
                 Console.WriteLine("  " + (hasNoFingers ? "[PASS]" : "[FAIL]") + " method AgentTouchFix.ColdStartGestureGuard.NoFingersActive");
                 if (!hasNoFingers) bad++;
+
+                // Invoke the mod's own resolvers with the game assemblies loaded, so a
+                // wrong namespaced name turns red here instead of silently failing at runtime.
+                foreach (var r in new[] { "ResolveEngine", "ResolveMobileInput" })
+                {
+                    bool ok = false;
+                    string why = "not invoked";
+                    try
+                    {
+                        string dir = System.IO.Path.GetDirectoryName(mod.File);
+                        foreach (var dep in new[] { "PortUI.dll", "Assembly-CSharp.dll", "RimWorld.dll", "UnityStubs.dll", "0Harmony.dll" })
+                        {
+                            string p = Path.Combine(dir, dep);
+                            if (File.Exists(p)) { try { Assembly.LoadFrom(p); } catch { } }
+                        }
+                        string modPath = Path.Combine(dir, "WTIOUnifiedTouchFix.dll");
+                        var modAsm = File.Exists(modPath) ? Assembly.LoadFrom(modPath) : null;
+                        var resolver = modAsm?.GetType("AgentTouchFix.ColdStartGestureGuard")?.GetMethod(r, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                        if (resolver != null)
+                        {
+                            object result = resolver.Invoke(null, null);
+                            ok = result != null;
+                            why = ok ? "resolved" : "returned null";
+                        }
+                        else why = "resolver method not found";
+                    }
+                    catch (Exception e) { why = "invoke threw: " + e.GetType().Name; }
+                    Console.WriteLine("  " + (ok ? "[PASS]" : "[FAIL]") + " resolver ColdStartGestureGuard." + r + " (" + why + ")");
+                    if (!ok) bad++;
+                }
             }
+
+            // Confirm whether RimWorld.DragBox is a class (reference) or struct (value) so
+            // the ClearDragBox write-back path is documented correctly.
+            bool dragBoxIsValueType = false;
+            bool dragBoxFound = false;
+            foreach (var m in Mods)
+            {
+                foreach (var th in m.Md.TypeDefinitions)
+                {
+                    if (m.TypeName(th) == "RimWorld.DragBox")
+                    {
+                        dragBoxFound = true;
+                        var td = m.Md.GetTypeDefinition(th);
+                        dragBoxIsValueType = td.IsValueType;
+                        break;
+                    }
+                }
+                if (dragBoxFound) break;
+            }
+            Console.WriteLine("  RimWorld.DragBox is " + (dragBoxFound ? (dragBoxIsValueType ? "struct (value type)" : "class (reference type)") : "not found"));
+            if (!dragBoxFound) bad++;
 
             LastGuardOk = bad == 0;
             return bad;
