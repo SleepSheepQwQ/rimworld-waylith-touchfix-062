@@ -448,6 +448,43 @@ namespace Host
         // ---------------------------------------------------------------- helpers for 0.0.62 guard asserts
 
 
+
+        static string NormType(string t)
+        {
+            int sp = t.IndexOf(' ');
+            if (sp >= 0) t = t.Substring(0, sp);
+            t = t.ToLowerInvariant();
+            if (t == "int32" || t == "int") return "int";
+            if (t == "single" || t == "float") return "float";
+            if (t == "boolean" || t == "bool") return "bool";
+            if (t == "object" || t == "class") return "obj";
+            if (t.StartsWith("system.")) return t.Substring(7);
+            return t;
+        }
+
+        // Compare a method signature (e.g. "Enqueue(int32, single, single)") against
+        // an expected name and normalized parameter types. Returns true on a match.
+        static bool SigMatches(string sig, string name, params string[] expectedTypes)
+        {
+            if (sig == null) return false;
+            int open = sig.IndexOf('(');
+            int close = sig.IndexOf(')');
+            if (open < 0 || close < 0 || open >= close) return false;
+            string head = sig.Substring(0, open).Trim();
+            int colon = head.LastIndexOf("::");
+            string methodName = colon >= 0 ? head.Substring(colon + 2).Trim() : head;
+            if (methodName != name) return false;
+            string body = sig.Substring(open + 1, close - open - 1).Trim();
+            if (body.Length == 0) return expectedTypes.Length == 0;
+            var got = body.Split(',');
+            if (got.Length != expectedTypes.Length) return false;
+            for (int i = 0; i < got.Length; i++)
+            {
+                if (NormType(got[i].Trim()) != expectedTypes[i]) return false;
+            }
+            return true;
+        }
+
         static string FirstSignature(List<Module> mods, string typeFullName, string methodName)
         {
             foreach (var m in mods)
@@ -559,11 +596,11 @@ namespace Host
             // just method names) so a signature drift fails the gate.
             var enqueueSig = FirstSignature(Mods, "PortUI.MobileTouchInput", "Enqueue");
             Console.WriteLine("  Enqueue signature: " + (enqueueSig ?? "(not found)"));
-            if (enqueueSig == null || !enqueueSig.Contains("(int32, single, single)"))
-            { bad++; Console.WriteLine("  [FAIL] Enqueue signature is not Enqueue(int32, single, single): " + enqueueSig); }
+            if (enqueueSig == null || !SigMatches(enqueueSig, "Enqueue", "int", "float", "float"))
+            { bad++; Console.WriteLine("  [FAIL] Enqueue signature is not Enqueue(int, float, float): " + enqueueSig); }
             var processSig = FirstSignature(Mods, "PortUI.MobileTouchInput", "Process");
             Console.WriteLine("  Process signature: " + (processSig ?? "(not found)"));
-            if (processSig == null || !processSig.Contains("(bool)"))
+            if (processSig == null || !SigMatches(processSig, "Process", "bool"))
             { bad++; Console.WriteLine("  [FAIL] Process signature is not Process(bool): " + processSig); }
 
             // Mod: down-count field + NoFingersActive method.
