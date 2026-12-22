@@ -123,6 +123,7 @@ namespace AgentTouchFix
         // (Tap/DoubleTap/Context/DragEnd/ToolEnd/ToolCancel/Pause/CyclePawn) are fingers going
         // up. This is provable and assertable: it is exactly what PortUI actually saw.
         private static int _downCount;
+        private static bool _enqueueSeen;   // only trust _downCount once a Cursor was observed
 
         // Secondary source: UnityEngine.Input.touchCount resolved at RUNTIME from the loaded
         // assemblies (AppDomain), never from the compile-time UnityStubs stub. -1 = unresolvable.
@@ -169,9 +170,14 @@ namespace AgentTouchFix
         /// source can prove it (fail-open: the watchdog then never acts).</summary>
         private static bool NoFingersActive()
         {
-            if (_downCount == 0) return true;          // PortUI saw no finger down
+            if (_enqueueSeen && _downCount == 0) return true;   // PortUI saw no finger down
             int tc = RuntimeTouchCount();
-            if (tc == 0) return true;                  // native says no finger even if count stuck
+            if (tc == 0) return true;                             // native says no finger even if count stuck
+            if (!_enqueueSeen && !_touchCountWarned)
+            {
+                _touchCountWarned = true;
+                Refl.Warn("WTIO guard: down-count not armed and touchCount unresolvable -> watchdog fails open");
+            }
             return false;
         }
 
@@ -217,7 +223,7 @@ namespace AgentTouchFix
             try
             {
                 string name = TouchSignalName(signal);
-                if (name == "Cursor") _downCount++;
+                if (name == "Cursor") { _downCount++; _enqueueSeen = true; }
                 else if (name == "Tap" || name == "DoubleTap" || name == "Context"
                          || name == "DragEnd" || name == "ToolEnd" || name == "ToolCancel"
                          || name == "Pause" || name == "CyclePawn")
@@ -233,15 +239,7 @@ namespace AgentTouchFix
         {
             Type t = Refl.TPrefer("Ports1de", "Ports1de.TouchSignal");
             if (t == null) return "";
-            string[] names = { "Cursor", "Tap", "DoubleTap", "Context", "DragBegin", "DragMove",
-                "DragEnd", "Pan", "Scroll", "Haptic", "Pause", "CyclePawn", "ToolBegin", "ToolMove",
-                "ToolEnd", "ToolCancel", "Wheel" };
-            for (int i = 0; i < names.Length; i++)
-            {
-                FieldInfo f = t.GetField(names[i], BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-                if (f != null && (int)f.GetValue(null) == signal) return names[i];
-            }
-            return "";
+            try { return Enum.GetName(t, signal); } catch { return ""; }
         }
 
         // ---------------------------------------------------------------- 1. watchdog

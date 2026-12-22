@@ -446,6 +446,15 @@ namespace Host
 
         // ---------------------------------------------------------------- helpers for 0.0.62 guard asserts
 
+
+        static string FirstSignature(List<Module> mods, string typeFullName, string methodName)
+        {
+            foreach (var m in mods)
+                foreach (var h in Meta.Methods(m, typeFullName, methodName))
+                    return m.MethodSignature(h);
+            return null;
+        }
+
         static bool HasMethod(Module m, string typeFullName, string methodName)
         {
             foreach (var h in Meta.Methods(m, typeFullName, methodName)) return true;
@@ -544,6 +553,15 @@ namespace Host
                 Console.WriteLine("  " + (found ? "[PASS]" : "[FAIL]") + " field " + c[0] + "." + c[1]);
                 if (!found) bad++;
             }
+
+            // Verify the exact signatures the guard patches bind to (parameter types, not
+            // just method names) so a signature drift fails the gate.
+            var enqueueSig = FirstSignature(Mods, "PortUI.MobileTouchInput", "Enqueue");
+            Console.WriteLine("  Enqueue signature: " + (enqueueSig ?? "(not found)"));
+            if (enqueueSig == null || !enqueueSig.Contains("(int, float, float)")) { bad++; Console.WriteLine("  [FAIL] Enqueue signature is not Enqueue(int, float, float)"); }
+            var processSig = FirstSignature(Mods, "PortUI.MobileTouchInput", "Process");
+            Console.WriteLine("  Process signature: " + (processSig ?? "(not found)"));
+            if (processSig == null || !processSig.Contains("(bool)")) { bad++; Console.WriteLine("  [FAIL] Process signature is not Process(bool)"); }
 
             // Mod: down-count field + NoFingersActive method.
             Module mod = null;
