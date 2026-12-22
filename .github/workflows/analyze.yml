@@ -20,8 +20,24 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Fetch DLLs
-        run: bash ci/fetch-dlls.sh
+      - name: Fetch DLLs 0.0.58
+        run: bash ci/fetch-dlls.sh v0.0.58 dlls/0.0.58
+
+      - name: Fetch DLLs 0.0.62
+        run: bash ci/fetch-dlls.sh v0.0.62 dlls/0.0.62
+
+      - name: Add 4G swap (avoid OOM on Assembly-CSharp decompile)
+        run: |
+          set -euo pipefail
+          if [ -f /swapfile ]; then
+            echo "/swapfile already present, skipping"
+          else
+            sudo fallocate -l 4G /swapfile
+            sudo chmod 600 /swapfile
+            sudo mkswap /swapfile
+            sudo swapon /swapfile
+          fi
+          free -h
 
       - name: Decompile and diff
         run: bash ci/analyze.sh

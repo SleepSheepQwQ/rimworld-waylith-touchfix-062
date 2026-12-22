@@ -16,7 +16,16 @@ for VER in 0.0.58 0.0.62; do
   OUT="out/${OUTDIR[$VER]}"
   rm -rf "${OUT}"
   mkdir -p "${OUT}"
-  for DLL in "dlls/${VER}"/*.dll; do
+
+  shopt -s nullglob
+  DLLS=("dlls/${VER}"/*.dll)
+  shopt -u nullglob
+  if [ ${#DLLS[@]} -eq 0 ]; then
+    echo "ERROR: no DLLs found in dlls/${VER}; expected ci/fetch-dlls.sh ${VER} dlls/${VER} to have populated it" >&2
+    exit 1
+  fi
+
+  for DLL in "${DLLS[@]}"; do
     NAME="$(basename "${DLL}" .dll)"
     echo "Decompiling ${DLL} -> ${OUT}/${NAME}"
     "${ILSPY}" -o "${OUT}/${NAME}" "${DLL}"
