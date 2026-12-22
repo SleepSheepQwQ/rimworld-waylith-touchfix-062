@@ -1,123 +1,106 @@
 # WTIO 0.0.62 — cold-start / stuck-gesture diagnosis & fix
 
-Mod: WTIO Unified Touch Fix (sleepsheep.waylith.wtio), Waylith 0.0.62. Mod version 1.29.0.
-This document records the root cause, evidence strength, the patch, its switches and
-fallback, build/assertion results, and the remaining device-verification list.
+**结论：** 0.0.62 的触摸层会丢 `ToolEnd`/`Up` 释放事件，导致 `drawingTool`/`blockedTool` 与
+`ContextualActionToolbar` 永不复位，路由层持续合成"按住左键"，`Selector.dragBox` 因此每帧
+重算矩形而"向上扩散"。修复（`ColdStartGestureGuard.cs`）只做状态复位与取消，**不放行任何被拦输入**。
+Mod 版本 **1.29.0**，分支 **`docs/evidence`**（基于 `fix/062-coldstart-guard`）。
+
+本文所有行号以本地产物 `/data/data/com.termux/files/usr/tmp/wtio-062a/artifacts/` 下现有反编译为准；
+`DragBox.cs` 未反编译，相关行号标"行号待复核"。
 
 ## 1. Symptom
 
-After a cold start (or after a gesture that never received its release), a selection /
-drag region "spreads" upward from the bottom of the screen and follows the pointer. The
-engine keeps acting as if the left mouse button is held down.
+冷启动（或某手势从未收到释放）后，选区/拖拽矩形从屏幕底部向上"扩散"并跟随指针；引擎持续
+表现得像左键按住。
 
-## 2. Root cause (evidence-backed)
+## 2. Evidence table
 
-On 0.0.62 the touch layer can drop the `ToolEnd`/`Up` release:
+| 结论 | 类型.方法/字段 | 程序集 | 反编译行号 | 强度 | 验证方式 |
+|---|---|---|---|---|---|
+| 释放落在 UI 区被吞：`Process` 在 `blockedTool` 时对 `ToolEnd` 只清 `blockedTool` 并 `continue`，`drawingTool` 保持 true | PortUI.MobileTouchInput.Process | PortUI.dll | `PortUI.decompiled.cs:14664-14678`（`blockedTool` 判定 14666；`ToolEnd` 分支 14673-14677） | 强 | 反编译对照 |
+| 弹窗打开时整批丢弃：`absorbInputAroundWindow` 为真即 `break`，整批（含 `ToolEnd`）被丢 | PortUI.MobileTouchInput.Process | PortUI.dll | `PortUI.decompiled.cs:14695` | 强 | 反编译对照 |
+| 队列满(128)静默丢弃非 `ToolEnd`/`ToolCancel` 事件：`queue.Count<128` 才 `Add`，否则仅对 kind 14/15 清队列补 `ToolCancel` | PortUI.MobileTouchInput.Enqueue | PortUI.dll | `PortUI.decompiled.cs:14531-14540` | 强 | 反编译对照 |
+| `TouchUiPatches.Block` 判定 UI 点（`IsUiPoint`），是丢弃分支的入口 | PortUI.TouchUiPatches.Block | PortUI.dll | `PortUI.decompiled.cs:18339-18351` | 强 | 反编译对照 |
+| `TouchGestureEngine.state` 为私有枚举（Idle/Pending/Held/…/Two/Resume/Ignore） | PortUI.TouchGestureEngine.state | PortUI.dll | `PortUI.decompiled.cs:521-544`（class 521；State 524-537；state 544） | 强 | 反编译对照 |
+| `Advance(long)` 只推进 Pending→Held 与惯性，不复位 state | PortUI.TouchGestureEngine.Advance | PortUI.dll | `PortUI.decompiled.cs:678-695` | 强 | 反编译对照 |
+| `Cancel()` 发 `DragEnd`/`ToolCancel` 并回 Idle（复位入口） | PortUI.TouchGestureEngine.Cancel | PortUI.dll | `PortUI.decompiled.cs:636-647` | 强 | 反编译对照 |
+| `dragBox` 仅在 `mouseDown` 写 `start`（189）、`active=true`（189），唯一正常复位是 `mouseUp` 的 `active=false`（242） | RimWorld.Selector.dragBox / HandleMapClicks | Assembly-CSharp.dll | `RimWorld.Selector.cs:14`（字段）；189-190（写 start/active）；236-242（mouseUp 复位，242 为 `active=false`） | 强 | 反编译对照 |
+| `MapInterface` 每帧调 `selector.dragBox.DragBoxOnGUI()` 绘制矩形 | RimWorld.MapInterface.MapOnGUI | Assembly-CSharp.dll | `RimWorld.MapInterface.cs:45` | 强 | 反编译对照 |
+| `Notify_SwitchedMap` 复位 `dragBox.active=false`、清选择、去 targeting（冷启动复位参照） | RimWorld.MapInterface.Notify_SwitchedMap | Assembly-CSharp.dll | `RimWorld.MapInterface.cs:193-214`（方法 193；`dragBox.active=false` 195） | 强 | 反编译对照 |
+| `WindowInputBridge.OnScrolled` 无节流地把滚动透传给游戏（连续缩放手感来源之一） | RimWorld.WindowInputBridge.OnScrolled | RimWorld.dll | `RimWorld.decompiled.cs:1984-2000`（方法 1984） | 强（节流缺口）/设备未确认 | 反编译对照 |
+| 游戏缩放读 `Input.mouseScrollDelta`，托管层捏合 scale 不到此路径 | RimWorld 输入分发 | RimWorld.dll | `RimWorld.decompiled.cs:6566-6569`（`mouseScrollDelta` 消费 6566-6569） | 强（负向：scale 不达缩放） | 反编译对照 |
 
-- a release landing in the UI zone is swallowed by `TouchUiPatches.Block` (`Process`
-  `continue`s the `ToolEnd`, `drawingTool` stays true);
-- a popup opening mid-batch hits `absorbInputAroundWindow` and `break`s, dropping the
-  whole batch including `ToolEnd`;
-- a full queue (128) silently drops non-`ToolEnd`/`ToolCancel` events.
+## 3. Unconfirmed list（未证实清单）
 
-When the release is lost, `MobileTouchInput.drawingTool` / `blockedTool` and
-`ContextualActionToolbar` never reset, so the routing layer keeps synthesising a held
-left button. `Selector.dragBox` then never clears — its only normal reset is
-`Selector.cs:242` on `mouseUp` — and because the rectangle is "fixed anchor `start` +
-current mouse position recomputed every frame", it slides/spreads with the pointer.
+- **dragBox 每帧重算**：`DragBox.cs` 未反编译。`Selector.cs` 只写一次 `start`、在 up/dialog 写 `active`，
+  矩形"固定 anchor + 当前鼠标位置每帧重算"是从此推断的，强度 **中**，行号待复核。
+- **单指竖直→缩放**：托管层否定（scale 不达 `Input.mouseScrollDelta`），但原生层未取证，强度 **弱**。
+- **`IWindowHandler` 原生 Up 丢失路径**：未反编译/未取证。
+- **`StuckMs=1500` 实际手感**：纯参数，未在真机验证长按是否被误切。
 
-Evidence strength: **strong** for the queue/skip branches (`MobileTouchInput.Process`,
-`TouchGestureEngine` decompile); **medium** for the "rectangle recomputes each frame"
-part because `DragBox.cs` was not in the decompile batch (the recomputation is inferred
-from the fact that `Selector.cs` only writes `start` once and `active` on up/dialog).
+## 4. Constraint compliance matrix（约束合规矩阵）
 
-The vertical→zoom path is **not** a managed-layer bug: pinch scale never reaches the
-game's zoom (which reads `Input.mouseScrollDelta`); the continuous zoom comes from
-`WindowInputBridge.OnScrolled` having no throttle. Managed layer evidence: **strong
-negative** for scale-driven zoom; the throttle gap is **strong** but device-unconfirmed.
+| 需求项 | 实现位置 | 证据 |
+|---|---|---|
+| 仅 0.0.62 | `docs/DIAGNOSIS-062.md` 标题；`About.xml` 描述限定 0.0.62 | 文档 + `mod/About.xml` |
+| 编译期零 UnityEngine 真实引用（引 UnityStubs，不引 UnityEngine 程序集） | `mod/AgentTouchFix.csproj:33-36`（仅 `UnityStubs`/`Assembly-CSharp`/`0Harmony`） | csproj 对照 |
+| 反射解析私有成员 | `ColdStartGestureGuard.cs` 全篇 `Refl.F/Prop`、`BindingFlags.NonPublic`（`ReadState`/`ReadTwoAt`/`ClearDragBox`） | 源码 |
+| 不碰 RequestMemoryTrim/PushTexture 等 | 未在改动文件中出现 | 源码扫描 |
+| 不改 Harmony ID/包名/程序集名/对外名称 | `AgentTouchFixMod` H.Id 不变；`packageId=sleepsheep.waylith.wtio`；`AssemblyName=WTIOUnifiedTouchFix` | `About.xml` + csproj |
+| 新增开关可单独关闭并有回退 | `guard`（默认 on）/`pinch`（默认 off）；关 `guard` 即等价于无守护构建 | `ColdStartGestureGuard.cs` + `TouchFixSettingsMod.cs:135-144` |
+| 未放宽输入屏障、未吞地图指令；修复只做状态复位与取消，不放行被拦输入 | 三个分支均只清状态/调 `Cancel()`，无输入放行代码 | `ColdStartGestureGuard.cs`（`Advance_Postfix`/`Process_Postfix`/`ColdStartReset`） |
+| 版本与三语键同步 | `modVersion=1.29.0`（`About.xml`）；设置项用 `WTIO_Settings_*.Translate()` 本地化键 | `About.xml` + `TouchFixSettingsMod.cs` |
 
-## 3. The fix — `mod/Source/ColdStartGestureGuard.cs`
+## 5. The fix — `mod/Source/ColdStartGestureGuard.cs`
 
-All reflection-only (no PortUI / RwHost / UnityEngine compile-time dependency), all fail
-soft, Harmony ID prefix unchanged (`sleepsheep.waylith.wtio`).
+全反射（无 PortUI/RwHost/UnityEngine 编译期依赖），全 fail-soft，Harmony ID 不变
+（`sleepsheep.waylith.wtio`）。
 
-1. **Watchdog (default on)**
-   - **Precondition (both watchdogs): a finger must actually be gone — two independent
-     sources.** Primary: the mod's own down-count, maintained by a Prefix on
-     `PortUI.MobileTouchInput.Enqueue` (Cursor = finger down, the terminal signals
-     Tap/DoubleTap/Context/DragEnd/ToolEnd/ToolCancel/Pause/CyclePawn = finger up). This is
-     exactly what PortUI saw and is provable/assertable. Secondary (rescue for a swallowed
-     native Up that leaves the count stuck at 1): `UnityEngine.Input.touchCount` resolved at
-     runtime from the loaded assemblies; if it reads 0 the watchdog may still fire. If
-     **neither** source can prove "no finger", the watchdog **fails open and never acts**.
-   - Postfix `Ports1de.TouchGestureEngine.Advance(long)`: reads private `state`/`lastMove`
-     (reflection, `NonPublic`); only when `state != Idle`, `time - lastMove > StuckMs`
-     (1500 ms) **and** no finger is down, calls the public `Cancel()` so `DragEnd`/
-     `ToolCancel` are emitted and the engine returns to `Idle`.
-   - Postfix `PortUI.MobileTouchInput.Process(bool)`: only when `drawingTool`/`blockedTool`
-     have been stuck for `> StuckMs` **and** no finger is down, clears them (+ `ready`) and
-     calls `ContextualActionToolbar.Cancel(deselect:false)`. While a finger is down it only
-     refreshes the timestamp and never clears state.
-2. **ColdStartReset (default on)** — one-shot latch on the first frame after a new
-   `MapInterface` instance: clears `Selector.dragBox.active`, cancels the toolbar and
-   resets tool state. Equivalent to `MapInterface.Notify_SwitchedMap`'s reset minus the
-   camera reposition (the camera position is deliberately left untouched).
-3. **PinchGuard (default off)** — Prefix `PortUI.TouchGestureEngine.Move`: only when the
-   switch is on, blocks a gesture that would scale with `twoAt<=0` while the engine is in
-   a `Two`/`Resume` state. Single-finger Pan/Scroll/Drag/Tool are never blocked.
-   **Device-verification pending**: the managed layer does not currently consume scale
-   for zoom, so this is a verified no-op on today's build until confirmed on hardware.
+1. **Watchdog（默认 on）**
+   - 前置（双源证明"手指已离开"）：主源 = mod 自维护 down-count（`Enqueue` Prefix，Cursor=按下，
+     Tap/DoubleTap/Context/DragEnd/ToolEnd/ToolCancel/Pause/CyclePawn=抬起）；辅源 = 运行时反射
+     `UnityEngine.Input.touchCount`（读 0 才允许触发）。两源都无法证明"无手指"则 fail-open 永不动作。
+   - Postfix `Ports1de.TouchGestureEngine.Advance(long)`：反射读私有 `state`/`lastMove`；仅当
+     `state!=Idle`、`time-lastMove>StuckMs(1500)` 且无手指时调公有 `Cancel()`，发 `DragEnd`/`ToolCancel` 回 Idle。
+   - Postfix `PortUI.MobileTouchInput.Process(bool)`：仅当 `drawingTool`/`blockedTool` 卡住 `>StuckMs` 且
+     无手指时清空（+`ready`）并 `ContextualActionToolbar.Cancel(deselect:false)`；手指按下时只刷新时间戳。
+2. **ColdStartReset（默认 on）** — 新 `MapInterface` 首帧一次性 latch：清 `Selector.dragBox.active`、
+   取消工具栏、复位工具态（等价 `Notify_SwitchedMap` 复位，不动相机）。
+3. **PinchGuard（默认 off）** — Prefix `PortUI.TouchGestureEngine.Move`：仅开关开时拦截 `twoAt<=0`
+   却处于 Two/Resume 的缩放手势；单指 Pan/Scroll/Drag/Tool 永不拦。设备验证待定（今日构建为 no-op）。
 
-## 4. Switches & fallback
+## 6. Switches & fallback
 
-- Mod setting **"guard"** (default **on**) merges watchdog + cold-start reset. The file
-  `agenttouchfix.guard` forces the master guard on.
-- Mod setting **"pinch"** (default **off**) enables the pinch guard.
-- **Fallback:** turning "guard" off makes the mod behaviour identical to the unguarded
-  build; the pinch guard is independently off by default. No other behaviour changes.
-- **Fail-open:** if neither the down-count nor the runtime `touchCount` can prove "no
-  finger", both watchdogs never act, so a live finger is never cut short and a genuine
-  stuck state is left for the user to clear manually. `StuckMs` stays 1500 ms because the
-  no-finger gate already prevents false positives on long holds.
+- 设置 **"guard"**（默认 on）合并 watchdog + cold-start reset；文件 `agenttouchfix.guard` 强制主开关。
+- 设置 **"pinch"**（默认 off）启用捏合守护。
+- **回退**：关 `guard` 即等价于无守护构建；`pinch` 独立默认关。无其它行为变化。
+- **Fail-open**：两源都无法证明"无手指"时两 watchdog 永不动作，真卡死交由用户手动清除。
+  `StuckMs=1500` 因无手指门已防长按误触发而保留。
 
-## 5. Removed legacy code (0.0.47-era, user-authorized)
+## 7. Removed legacy code（0.0.47-era，用户授权）
 
-- Deleted `InputReleasePatches.cs` and `PointerPatches.cs` (whole files).
-- Removed the legacy `TouchActivity.Note(object)`, `CursorPark`, `Touch_Postfix` and the
-  legacy `MotionEvent` branch in `TooltipPatches.Touch_Prefix`.
-- Removed the three `LegacyAvailable` registration blocks in `AgentTouchFixMod.Bootstrap`
-  and the matching `Gesture` / `MouseRelease` / `Lifecycle` settings entries.
+- 删除 `InputReleasePatches.cs`、`PointerPatches.cs`（整文件）。
+- 移除 legacy `TouchActivity.Note`、`CursorPark`、`Touch_Postfix`、`TooltipPatches.Touch_Prefix` 的
+  legacy `MotionEvent` 分支，及 `AgentTouchFixMod.Bootstrap` 三个 `LegacyAvailable` 注册块与对应设置项。
+- Harmony ID、包 id、程序集名、`AgentTouchFix` 命名空间均不动。
 
-Harmony IDs, package id, assembly name and the `AgentTouchFix` namespace are untouched.
+## 8. Host assertions（`host/Gate.cs`）
 
-## 6. Host assertions (`host/Gate.cs`)
+- assert 4：游戏目标存在（`TouchGestureEngine.Advance/Move`、`MobileTouchInput.Process/Enqueue`、
+  私有 `state`/`lastMove`、`drawingTool`/`blockedTool`）且 mod 含 `_downCount`/`NoFingersActive`。
+- assert 5：mod 程序集含 `AgentTouchFix.ColdStartGestureGuard` 及 `Advance_Postfix`/`Process_Postfix`/
+  `Move_Prefix`/`Enqueue_Prefix`。
+- assert 6：mod 程序集不引用 `UnityEngine`。
+- DragBox kind：静态不断言（host 无 Mono.Cecil 无法解析基类型）；`ClearDragBox` 就地改 + 值类型回写。
 
-Three new hard assertions (the host workflow now builds the mod and stages its assembly
-next to the game DLLs):
-- **assert 4** — game targets exist (`Ports1de.TouchGestureEngine.Advance/Move`,
-  `MobileTouchInput.Process/Enqueue`, private `state`/`lastMove`, `drawingTool`/`blockedTool`)
-  **and** the mod carries `_downCount` and `NoFingersActive`.
-- **assert 5** — the mod assembly contains `AgentTouchFix.ColdStartGestureGuard` with its
-  `Advance_Postfix` / `Process_Postfix` / `Move_Prefix` / `Enqueue_Prefix` methods.
-- **assert 6** — the mod assembly does not reference `UnityEngine`.
-- **DragBox kind** — not statically asserted (host cannot resolve the base type
-  without Mono.Cecil). `ClearDragBox` handles both cases: it mutates the box in place
-  and, if `dragBox` is a value type, writes the mutated copy back via `SetValue`.
+## 9. Build & CI
 
-## 7. Build & CI
+`ci` 的 `build-mod` 编译 `mod/AgentTouchFix.csproj`(Release) 并 stage mod；`host` 跑 `host/Gate.cs`
+对真实 DLL。记录见 commit/CI（分支 `fix/062-coldstart-guard`）。
 
-`ci` workflow `build-mod` compiles `mod/AgentTouchFix.csproj` (Release) and stages the mod;
-`host` workflow runs `host/Gate.cs` over the real DLLs. Results recorded in the commit /
-CI runs (see branch `fix/062-coldstart-guard`).
+## 10. Remaining device-verification list
 
-## 8. Remaining device-verification list
-
-- Confirm the spreading rectangle is gone after a cold start and after a release that
-  lands in the UI zone.
-- Confirm a held drag / long hold longer than `StuckMs` (1500 ms) is not cut, i.e. the
-  no-finger gate keeps the watchdog from firing while a finger is down; tune `StuckMs`
-  only if a genuinely stuck state with no finger is not recovered in time.
-- Confirm pinch-guard behaviour on hardware (currently a no-op until scale reaches the
-  game).
-- Confirm the vertical→zoom throttle gap is real (the managed layer shows no throttle;
-  the fix for that, if needed, belongs in the native/host layer, not here).
+- 确认冷启动及"释放落在 UI 区"后扩散矩形消失。
+- 确认长按/长拖 `>StuckMs(1500)` 不被误切（无手指门生效）；仅在真卡死且无手指时调 `StuckMs`。
+- 确认硬件上 pinch-guard 行为（今日为 no-op）。
+- 确认竖直→缩放节流缺口是否真实（managed 层无节流；若需修在 native/host 层，不在本文范围）。
