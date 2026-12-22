@@ -36,7 +36,52 @@ game's zoom (which reads `Input.mouseScrollDelta`); the continuous zoom comes fr
 `WindowInputBridge.OnScrolled` having no throttle. Managed layer evidence: **strong
 negative** for scale-driven zoom; the throttle gap is **strong** but device-unconfirmed.
 
-## 3. The fix — `mod/Source/ColdStartGestureGuard.cs`
+## 3. Evidence table
+
+All line numbers are against the local artifacts under
+`/data/data/com.termux/files/usr/tmp/wtio-062a/artifacts/`; `DragBox.cs` was not
+decompiled, so its line numbers are marked 待复核.
+
+| Conclusion | Type.Method/Field | Assembly | Decompile line | Strength | Verification |
+|---|---|---|---|---|---|
+| Release landing in UI zone is swallowed: `Process` only clears `blockedTool` and `continue`s on `ToolEnd` while `drawingTool` stays true | PortUI.MobileTouchInput.Process | PortUI.dll | `PortUI.decompiled.cs:14666` (blockedTool check; `ToolEnd` branch 14673-14677) | Strong | Decompile comparison |
+| Popup opening drops whole batch: `absorbInputAroundWindow` true → `break`, whole batch (incl. `ToolEnd`) dropped | PortUI.MobileTouchInput.Process | PortUI.dll | `PortUI.decompiled.cs:14695` | Strong | Decompile comparison |
+| Full queue (128) silently drops non-`ToolEnd`/`ToolCancel`: `queue.Count<128` to `Add`, else only kind 14/15 clear queue + `ToolCancel` | PortUI.MobileTouchInput.Enqueue | PortUI.dll | `PortUI.decompiled.cs:14531-14540` | Strong | Decompile comparison |
+| `TouchUiPatches.Block` judges UI point (`IsUiPoint`), entry of the drop branch | PortUI.TouchUiPatches.Block | PortUI.dll | `PortUI.decompiled.cs:18339-18351` | Strong | Decompile comparison |
+| `TouchGestureEngine.state` is a private enum (Idle/Pending/Held/…/Two/Resume/Ignore) | PortUI.TouchGestureEngine.state | PortUI.dll | `PortUI.decompiled.cs:521-544` (class 521; State 524-537; state 544) | Strong | Decompile comparison |
+| `Advance(long)` only advances Pending→Held and inertia, never resets state | PortUI.TouchGestureEngine.Advance | PortUI.dll | `PortUI.decompiled.cs:678-695` | Strong | Decompile comparison |
+| `Cancel()` emits `DragEnd`/`ToolCancel` and returns Idle (reset entry) | PortUI.TouchGestureEngine.Cancel | PortUI.dll | `PortUI.decompiled.cs:636-647` | Strong | Decompile comparison |
+| `dragBox` only writes `start` on `mouseDown` (189), `active=true` (189), only normal reset is `mouseUp` `active=false` (242) | RimWorld.Selector.dragBox / HandleMapClicks | Assembly-CSharp.dll | `RimWorld.Selector.cs:14` (field); 189-190 (write start/active); 236-242 (mouseUp reset, 242 active=false) | Strong | Decompile comparison |
+| `MapInterface` each frame calls `selector.dragBox.DragBoxOnGUI()` to draw the rectangle | RimWorld.MapInterface.MapOnGUI | Assembly-CSharp.dll | `RimWorld.MapInterface.cs:45` | Strong | Decompile comparison |
+| `Notify_SwitchedMap` resets `dragBox.active=false`, clears selection, drops targeting (cold-start reset reference) | RimWorld.MapInterface.Notify_SwitchedMap | Assembly-CSharp.dll | `RimWorld.MapInterface.cs:193-214` (method 193; `dragBox.active=false` 195) | Strong | Decompile comparison |
+| `WindowInputBridge.OnScrolled` passes scroll to the game without throttle (one source of the continuous-zoom feel) | RimWorld.WindowInputBridge.OnScrolled | RimWorld.dll | `RimWorld.decompiled.cs:1984-2000` (method 1984) | Strong (throttle gap) / device-unconfirmed | Decompile comparison |
+| Game zoom reads `Input.mouseScrollDelta`; managed pinch scale never reaches this path | RimWorld input dispatch | RimWorld.dll | `RimWorld.decompiled.cs:6566-6569` (`mouseScrollDelta` consume 6566-6569) | Strong (negative: scale not reaching zoom) | Decompile comparison |
+
+## 4. Unconfirmed list (未证实清单)
+
+- **dragBox recomputed each frame**: `DragBox.cs` was not decompiled. `Selector.cs` writes
+  `start` once and `active` on up/dialog; "fixed anchor + current mouse recomputed each
+  frame" is inferred from this, strength **medium**, line numbers 待复核.
+- **Single-finger vertical→zoom**: managed layer negative (scale not reaching
+  `Input.mouseScrollDelta`), native layer not evidenced, strength **weak**.
+- **`IWindowHandler` native Up-loss path**: not decompiled / not evidenced.
+- **`StuckMs=1500` actual feel**: pure parameter, not verified on device for long-hold
+  false-cut.
+
+## 5. Constraint compliance matrix (约束合规矩阵)
+
+| Requirement | Implementation location | Evidence |
+|---|---|---|
+| Only 0.0.62 | doc title; `About.xml` description limited to 0.0.62 | doc + `mod/About.xml` |
+| Zero compile-time `UnityEngine` real reference (uses `UnityStubs`, not `UnityEngine` assembly) | `mod/AgentTouchFix.csproj:33-36` (only `UnityStubs`/`Assembly-CSharp`/`0Harmony`) | csproj comparison |
+| Reflection resolves private members | `ColdStartGestureGuard.cs` all `Refl.F/Prop`, `BindingFlags.NonPublic` (`ReadState`/`ReadTwoAt`/`ClearDragBox`) | source |
+| Does not touch `RequestMemoryTrim`/`PushTexture` | not present in changed files | source scan |
+| Does not change Harmony ID / package id / assembly name / external name | `AgentTouchFixMod` H.Id unchanged; `packageId=sleepsheep.waylith.wtio`; `AssemblyName=WTIOUnifiedTouchFix` | `About.xml` + csproj |
+| New switches individually disableable with fallback | `guard` (default on) / `pinch` (default off); off `guard` == unguarded build | `ColdStartGestureGuard.cs` + `TouchFixSettingsMod.cs:135-144` |
+| Does not relax input barrier, does not swallow map commands; fix only resets state/cancels, does not release blocked input | all three branches only clear state / call `Cancel()`, no input-release code | `ColdStartGestureGuard.cs` (`Advance_Postfix`/`Process_Postfix`/`ColdStartReset`) |
+| Version and trilingual keys synced | `modVersion=1.29.0` (`About.xml`); settings use `WTIO_Settings_*.Translate()` localization keys | `About.xml` + `TouchFixSettingsMod.cs` |
+
+## 6. The fix — `mod/Source/ColdStartGestureGuard.cs`
 
 All reflection-only (no PortUI / RwHost / UnityEngine compile-time dependency), all fail
 soft, Harmony ID prefix unchanged (`sleepsheep.waylith.wtio`).
@@ -47,8 +92,8 @@ soft, Harmony ID prefix unchanged (`sleepsheep.waylith.wtio`).
      `PortUI.MobileTouchInput.Enqueue` (Cursor = finger down, the terminal signals
      Tap/DoubleTap/Context/DragEnd/ToolEnd/ToolCancel/Pause/CyclePawn = finger up). This is
      exactly what PortUI saw and is provable/assertable. Secondary (rescue for a swallowed
-     native Up that leaves the count stuck at 1): `UnityEngine.Input.touchCount` resolved at
-     runtime from the loaded assemblies; if it reads 0 the watchdog may still fire. If
+     native Up that leaves the count stuck at 1): `UnityEngine.Input.touchCount` resolved
+     at runtime from the loaded assemblies; if it reads 0 the watchdog may still fire. If
      **neither** source can prove "no finger", the watchdog **fails open and never acts**.
    - Postfix `Ports1de.TouchGestureEngine.Advance(long)`: reads private `state`/`lastMove`
      (reflection, `NonPublic`); only when `state != Idle`, `time - lastMove > StuckMs`
@@ -63,12 +108,12 @@ soft, Harmony ID prefix unchanged (`sleepsheep.waylith.wtio`).
    resets tool state. Equivalent to `MapInterface.Notify_SwitchedMap`'s reset minus the
    camera reposition (the camera position is deliberately left untouched).
 3. **PinchGuard (default off)** — Prefix `PortUI.TouchGestureEngine.Move`: only when the
-   switch is on, blocks a gesture that would scale with `twoAt<=0` while the engine is in
-   a `Two`/`Resume` state. Single-finger Pan/Scroll/Drag/Tool are never blocked.
+   switch is on, blocks a gesture that would scale with `twoAt<=0` while the engine is in a
+   `Two`/`Resume` state. Single-finger Pan/Scroll/Drag/Tool are never blocked.
    **Device-verification pending**: the managed layer does not currently consume scale
    for zoom, so this is a verified no-op on today's build until confirmed on hardware.
 
-## 4. Switches & fallback
+## 7. Switches & fallback
 
 - Mod setting **"guard"** (default **on**) merges watchdog + cold-start reset. The file
   `agenttouchfix.guard` forces the master guard on.
@@ -80,17 +125,21 @@ soft, Harmony ID prefix unchanged (`sleepsheep.waylith.wtio`).
   stuck state is left for the user to clear manually. `StuckMs` stays 1500 ms because the
   no-finger gate already prevents false positives on long holds.
 
-## 5. Removed legacy code (0.0.47-era, user-authorized)
+## 8. Legacy cleanup is NOT in this branch
 
-- Deleted `InputReleasePatches.cs` and `PointerPatches.cs` (whole files).
-- Removed the legacy `TouchActivity.Note(object)`, `CursorPark`, `Touch_Postfix` and the
-  legacy `MotionEvent` branch in `TooltipPatches.Touch_Prefix`.
-- Removed the three `LegacyAvailable` registration blocks in `AgentTouchFixMod.Bootstrap`
-  and the matching `Gesture` / `MouseRelease` / `Lifecycle` settings entries.
+This branch does **not** do the 0.0.47-era legacy cleanup. The user-authorized 0.0.47
+compatibility-code cleanup lives on the independent branch `chore/drop-0047-legacy`
+(which deletes `InputReleasePatches.cs` / `PointerPatches.cs`, removes the legacy
+`TouchActivity.Note`/`CursorPark`/`Touch_Postfix`/`MotionEvent` branch and the three
+`LegacyAvailable` registration blocks plus the matching `Gesture`/`MouseRelease`/
+`Lifecycle` settings entries). The two branches can be reviewed and merged independently.
 
-Harmony IDs, package id, assembly name and the `AgentTouchFix` namespace are untouched.
+On this branch the legacy files and switches are still present: `InputReleasePatches.cs`
+and `PointerPatches.cs` still exist, and the `Gesture` / `MouseRelease` / `Lifecycle`
+switches remain in `TouchFixSettingsMod.cs`. Harmony IDs, package id, assembly name and
+the `AgentTouchFix` namespace are untouched here as well.
 
-## 6. Host assertions (`host/Gate.cs`)
+## 9. Host assertions (`host/Gate.cs`)
 
 Three new hard assertions (the host workflow now builds the mod and stages its assembly
 next to the game DLLs):
@@ -104,13 +153,13 @@ next to the game DLLs):
   without Mono.Cecil). `ClearDragBox` handles both cases: it mutates the box in place
   and, if `dragBox` is a value type, writes the mutated copy back via `SetValue`.
 
-## 7. Build & CI
+## 10. Build & CI
 
 `ci` workflow `build-mod` compiles `mod/AgentTouchFix.csproj` (Release) and stages the mod;
 `host` workflow runs `host/Gate.cs` over the real DLLs. Results recorded in the commit /
 CI runs (see branch `fix/062-coldstart-guard`).
 
-## 8. Remaining device-verification list
+## 11. Remaining device-verification list
 
 - Confirm the spreading rectangle is gone after a cold start and after a release that
   lands in the UI zone.
