@@ -100,9 +100,9 @@ next to the game DLLs):
 - **assert 5** — the mod assembly contains `AgentTouchFix.ColdStartGestureGuard` with its
   `Advance_Postfix` / `Process_Postfix` / `Move_Prefix` / `Enqueue_Prefix` methods.
 - **assert 6** — the mod assembly does not reference `UnityEngine`.
-- **DragBox kind** — `RimWorld.DragBox` is a class (reference type), so
-  `ClearDragBox` mutates the live box in place; the value-type write-back path is a
-  safety net only (documented, host-asserted).
+- **DragBox kind** — not statically asserted (host cannot resolve the base type
+  without Mono.Cecil). `ClearDragBox` handles both cases: it mutates the box in place
+  and, if `dragBox` is a value type, writes the mutated copy back via `SetValue`.
 
 ## 7. Build & CI
 

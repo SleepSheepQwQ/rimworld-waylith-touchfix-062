@@ -614,29 +614,6 @@ namespace Host
                 }
             }
 
-            // Confirm whether RimWorld.DragBox is a class (reference) or struct (value) so
-            // the ClearDragBox write-back path is documented correctly.
-            bool dragBoxIsValueType = false;
-            bool dragBoxFound = false;
-            foreach (var m in Mods)
-            {
-                foreach (var th in m.Md.TypeDefinitions)
-                {
-                    if (m.TypeName(th) == "RimWorld.DragBox")
-                    {
-                        dragBoxFound = true;
-                        var td = m.Md.GetTypeDefinition(th);
-                        var baseType = td.GetBaseType();
-                        string baseName = baseType.IsNil ? "" : Describe(m, (int)MetadataTokens.GetToken(baseType));
-                        dragBoxIsValueType = baseName == "System.ValueType" || baseName == "System.Enum";
-                        break;
-                    }
-                }
-                if (dragBoxFound) break;
-            }
-            Console.WriteLine("  RimWorld.DragBox is " + (dragBoxFound ? (dragBoxIsValueType ? "struct (value type)" : "class (reference type)") : "not found"));
-            if (!dragBoxFound) bad++;
-
             LastGuardOk = bad == 0;
             return bad;
         }
