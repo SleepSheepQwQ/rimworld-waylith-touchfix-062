@@ -28,6 +28,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   analyze:
     runs-on: ubuntu-latest
@@ -83,8 +87,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.dotnet/tools
-          key: ilspy-${{ env.ILSPY_VERSION }}
-          restore-keys: ilspy-
+          key: wtio-ilspy-${{ env.ILSPY_VERSION }}
+          restore-keys: wtio-ilspy-
 
       - name: Restore DLLs 0.0.58
         id: cache058
@@ -92,8 +96,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: dlls/0.0.58
-          key: dlls-0.0.58-v0.0.58
-          restore-keys: dlls-0.0.58-
+          key: wtio-dlls-v0.0.58
+          restore-keys: wtio-dlls-v0.0.58-
 
       - name: Fetch DLLs 0.0.58
         if: steps.versions.outputs.include058 == 'true' && steps.cache058.outputs.cache-hit != 'true'
@@ -105,8 +109,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: dlls/0.0.62
-          key: dlls-0.0.62-v0.0.62
-          restore-keys: dlls-0.0.62-
+          key: wtio-dlls-v0.0.62
+          restore-keys: wtio-dlls-v0.0.62-
 
       - name: Fetch DLLs 0.0.62
         if: steps.versions.outputs.include062 == 'true' && steps.cache062.outputs.cache-hit != 'true'
@@ -155,6 +159,7 @@ jobs:
         with:
           name: decompile-062
           path: out/062
+
       - name: Upload build log
         if: steps.versions.outputs.include062 == 'true'
         uses: actions/upload-artifact@v4

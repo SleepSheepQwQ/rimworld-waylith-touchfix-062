@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: host-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -35,8 +35,17 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Restore DLL cache
+        id: dlls
+        uses: actions/cache@v4
+        with:
+          path: dlls/0.0.62
+          key: wtio-dlls-v0.0.62
+          restore-keys: wtio-dlls-v0.0.62-
+
       - name: Fetch runtime DLLs
-        run: bash ci/fetch-dlls.sh v0.0.62
+        if: steps.dlls.outputs.cache-hit != 'true'
+        run: bash ci/fetch-dlls.sh v0.0.62 dlls/0.0.62
 
       - name: Build the mod (so its assembly can be asserted)
         run: dotnet build mod/AgentTouchFix.csproj -c Release -v minimal
@@ -50,9 +59,9 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ inputs.demo_fail }}" = "true" ]; then
-            dotnet run --project host/Host.csproj -c Release -- --force-fail > host-assertions.log 2>&1
+            dotnet run --project host/Host.csproj -c Release -- --force-fail -- dlls/0.0.62 > host-assertions.log 2>&1
           else
-            dotnet run --project host/Host.csproj -c Release > host-assertions.log 2>&1
+            dotnet run --project host/Host.csproj -c Release -- dlls/0.0.62 > host-assertions.log 2>&1
           fi
 
       - name: Append summary

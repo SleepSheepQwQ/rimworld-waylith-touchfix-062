@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-mod:
     runs-on: ubuntu-latest
@@ -18,21 +22,23 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Restore DLL cache
+        id: dlls
         uses: actions/cache@v4
         with:
-          path: dlls
-          key: dlls-v0.0.62
-          restore-keys: dlls-v0.0.62-
+          path: dlls/0.0.62
+          key: wtio-dlls-v0.0.62
+          restore-keys: wtio-dlls-v0.0.62-
 
       - name: Fetch runtime DLLs
-        run: bash ci/fetch-dlls.sh v0.0.62
+        if: steps.dlls.outputs.cache-hit != 'true'
+        run: bash ci/fetch-dlls.sh v0.0.62 dlls/0.0.62
 
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
 
       - name: Build WTIO Unified Touch Fix
-        run: dotnet build mod/AgentTouchFix.csproj -c Release -v minimal
+        run: dotnet build mod/AgentTouchFix.csproj -c Release -v minimal -p:ReferenceDir=../dlls/0.0.62
 
       - name: Stage mod folder
         run: |
