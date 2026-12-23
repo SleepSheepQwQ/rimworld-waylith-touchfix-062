@@ -15,5 +15,5 @@
   <WTIO_Settings_On>ON</WTIO_Settings_On>
   <WTIO_Settings_Off>OFF</WTIO_Settings_Off>
   <WTIO_Settings_Unavailable>N/A</WTIO_Settings_Unavailable>
-  <WTIO_Settings_Footer>IME text recovery takes effect after restarting the game; other switches apply immediately. Diagnostic logging is off by default and rotates each log at 1 MB. “N/A” means this game build no longer exposes that legacy hook; Waylith 0.0.47 resets InputSystem on focus loss upstream.</WTIO_Settings_Footer>
+  <WTIO_Settings_Footer>IME text recovery takes effect after restarting the game; other switches apply immediately. Diagnostic logging is off by default and rotates each log at 1 MB.</WTIO_Settings_Footer>
 </LanguageData>

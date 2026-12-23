@@ -9,7 +9,7 @@ using Verse;
 namespace AgentTouchFix
 {
     /// <summary>
-    /// Restores vanilla UI-before-map input priority for Waylith 0.0.47 without changing any
+    /// Restores vanilla UI-before-map input priority for Waylith 0.0.62 without changing any
     /// window's <c>absorbInputAroundWindow</c> behavior. PortUI converts touch gestures into
     /// semantic <c>TouchSignal</c> commands, then routes them to map actions unless a window
     /// explicitly absorbs all input. Vanilla menus and main tabs deliberately keep that flag
@@ -287,10 +287,18 @@ namespace AgentTouchFix
             MethodInfo replacement = typeof(TouchUiPatches).GetMethod(
                 "AnyInputBlockingWindow", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
             if (replacement == null)
-                throw new InvalidOperationException("touch UI barrier replacement method not found");
+            {
+                Refl.Warn("touch UI barrier replacement method not found; barrier patch skipped");
+                return instructions;
+            }
 
             List<CodeInstruction> result = new List<CodeInstruction>();
             bool replaced = false;
+            // 0.0.62 has two Enumerable.Any calls in MobileTouchInput.Process:
+            //   Find.WindowStack.Windows.Any(w => w.absorbInputAroundWindow)  -> Func<Window,bool>  [barrier to patch]
+            //   Find.Selector.SelectedPawns.Any(p => p.Drafted && ...)        -> Func<Pawn,bool>   [must stay untouched]
+            // Match the target by the predicate delegate's element type, never by call position.
+            Type lastFuncElement = null;
             foreach (CodeInstruction instruction in instructions)
             {
                 MethodInfo called = instruction.operand as MethodInfo;
@@ -300,16 +308,32 @@ namespace AgentTouchFix
                     && called.ReturnType == typeof(bool)
                     && called.GetParameters().Length == 2)
                 {
-                    if (replaced)
-                        throw new InvalidOperationException("multiple Enumerable.Any barriers in MobileTouchInput.Process");
-                    instruction.opcode = OpCodes.Call;
-                    instruction.operand = replacement;
-                    replaced = true;
+                    // The predicate delegate is the last argument pushed before the call.
+                    if (lastFuncElement == typeof(Window) && !replaced)
+                    {
+                        instruction.opcode = OpCodes.Call;
+                        instruction.operand = replacement;
+                        replaced = true;
+                    }
+                    // Otherwise leave this Any untouched (degrade gracefully, never throw).
+                }
+                else if (called != null
+                    && called.Name == ".ctor"
+                    && called.DeclaringType != null
+                    && called.DeclaringType.IsGenericType
+                    && called.DeclaringType.GetGenericTypeDefinition() == typeof(Func<,>)
+                    && called.DeclaringType.GetGenericArguments().Length == 2
+                    && called.DeclaringType.GetGenericArguments()[1] == typeof(bool))
+                {
+                    lastFuncElement = called.DeclaringType.GetGenericArguments()[0];
                 }
                 result.Add(instruction);
             }
             if (!replaced)
-                throw new InvalidOperationException("MobileTouchInput.Process barrier call not found");
+            {
+                Refl.Warn("MobileTouchInput.Process absorbing-window Any not matched; barrier patch skipped (0.0.62 layout changed)");
+                return instructions;
+            }
             return result;
         }
 

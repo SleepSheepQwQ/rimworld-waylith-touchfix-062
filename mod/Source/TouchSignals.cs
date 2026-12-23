@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace AgentTouchFix
 {
     /// <summary>
-    /// Semantic names for PortUI's 0.0.47 <c>Ports1de.TouchSignal</c> values.
+    /// Semantic names for PortUI's 0.0.62 <c>Ports1de.TouchSignal</c> values.
     /// Numeric values are deliberately not hard-coded: they are resolved from the live enum at
     /// startup, so a reordered enum cannot silently turn a drag-end into a pointer-up or vice versa.
     /// </summary>
@@ -56,7 +56,7 @@ namespace AgentTouchFix
                 Type signal = Refl.TPrefer("PortUI", "Ports1de.TouchSignal");
                 if (signal == null || !signal.IsEnum)
                 {
-                    Refl.Warn("Ports1de.TouchSignal not found - 0.0.47 touch signal mapping disabled");
+                    Refl.Warn("Ports1de.TouchSignal not found - 0.0.62 touch signal mapping disabled");
                     return;
                 }
 

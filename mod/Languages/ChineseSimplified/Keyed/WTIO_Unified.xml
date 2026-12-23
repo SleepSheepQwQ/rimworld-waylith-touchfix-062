@@ -15,5 +15,5 @@
   <WTIO_Settings_On>开</WTIO_Settings_On>
   <WTIO_Settings_Off>关</WTIO_Settings_Off>
   <WTIO_Settings_Unavailable>不可用</WTIO_Settings_Unavailable>
-  <WTIO_Settings_Footer>输入法文本恢复需要重启游戏后生效，其余开关会立即生效。诊断日志默认关闭，开启后每份日志最多 1 MB 并自动轮转。“不可用”表示当前游戏版本已不存在对应的旧版入口；Waylith 0.0.47 会在失焦时由上游重置 InputSystem。</WTIO_Settings_Footer>
+  <WTIO_Settings_Footer>输入法文本恢复需要重启游戏后生效，其余开关会立即生效。诊断日志默认关闭，开启后每份日志最多 1 MB 并自动轮转。</WTIO_Settings_Footer>
 </LanguageData>

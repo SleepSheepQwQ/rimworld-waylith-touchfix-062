@@ -147,7 +147,7 @@ namespace AgentTouchFix
         }
 
         /// <summary>
-        /// 0.0.47: PortUI.MobileTouchInput.Enqueue receives a Ports1de.TouchSignal, not an Android
+        /// 0.0.62: PortUI.MobileTouchInput.Enqueue receives a Ports1de.TouchSignal, not an Android
         /// action code. TouchSignals resolves names to the live enum values; down/up timing is
         /// inferred only from signals whose semantics are unambiguous.
         /// </summary>

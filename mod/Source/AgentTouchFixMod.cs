@@ -368,7 +368,7 @@ namespace AgentTouchFix
             // of the snap switch: snap only governs the developer tool path.
             PickMode.ReadMode();
 
-            // Resolve the semantic 0.0.47 signal names at startup so the log proves the live enum
+            // Resolve the semantic 0.0.62 signal names at startup so the log proves the live enum
             // contract before the first touch event arrives.
             TouchSignals.Resolve();
             TouchUiPatches.ResetRuntime();
@@ -454,12 +454,12 @@ namespace AgentTouchFix
                 MI(typeof(EdgeScrollFix), "TouchEdgeScroll_Prefix"), null, -1, ref ok, ref skipped, ref failed);
 
             // Waylith 0.0.62 cold-start / stuck-gesture guard (ColdStartGestureGuard).
-            Add("PortUI.TouchGestureEngine.Advance",
-                () => Refl.M(Refl.TPrefer("PortUI", "PortUI.TouchGestureEngine"), "Advance"),
+            Add("Ports1de.TouchGestureEngine.Advance",
+                () => Refl.M(Refl.TPrefer("PortUI", "Ports1de.TouchGestureEngine"), "Advance"),
                 null, MI(typeof(ColdStartGestureGuard), "Advance_Postfix"), -1, ref ok, ref skipped, ref failed);
 
-            Add("PortUI.TouchGestureEngine.Move",
-                () => Refl.M(Refl.TPrefer("PortUI", "PortUI.TouchGestureEngine"), "Move"),
+            Add("Ports1de.TouchGestureEngine.Move",
+                () => Refl.M(Refl.TPrefer("PortUI", "Ports1de.TouchGestureEngine"), "Move"),
                 MI(typeof(ColdStartGestureGuard), "Move_Prefix"), null, -1, ref ok, ref skipped, ref failed);
 
             Add("PortUI.MobileTouchInput.Process",
