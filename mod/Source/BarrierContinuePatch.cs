@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
 using HarmonyLib;
+using System.IO;
 
 namespace AgentTouchFix
 {
@@ -98,8 +99,7 @@ namespace AgentTouchFix
                 }
 
                 // Retarget the break to the brfalse landing point (= loop-continue position).
-                Label continueLabel = list[j].operand as Label;
-                if (continueLabel == null)
+                if (!(list[j].operand is Label continueLabel))
                 {
                     Refl.Warn("barrier break->continue: pattern not found (brfalse target null)");
                     return instructions;
