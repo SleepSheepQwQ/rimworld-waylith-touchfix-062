@@ -353,7 +353,7 @@ namespace AgentTouchFix
         internal const string HarmonyId = "sleepsheep.waylith.wtio";
         // Printed in the bootstrap log line (About.xml modVersion). AssemblyVersion is frozen
         // at 1.28.0.0, so reading it would misreport the mod version.
-        internal const string ModVersion = "1.30.6";
+        internal const string ModVersion = "1.30.7";
         internal static readonly HarmonyLib.Harmony H = new HarmonyLib.Harmony(HarmonyId);
 
         // Failed-patch labels surfaced in the bootstrap summary (in-game dialog names the culprit).
@@ -440,6 +440,14 @@ namespace AgentTouchFix
                 null, MI(typeof(TouchUiPatches), "FloatMenuChosen_Postfix"),
                 -1, ref ok, ref skipped, ref failed);
 
+            // 1.30.7: barrier break->continue (BarrierContinuePatch). Registered BEFORE the
+            // TouchUiPatches transpiler below so this transpiler sees the original Enumerable.Any
+            // call; the two transpilers chain on the same method.
+            Add("PortUI.MobileTouchInput.Process (barriercontinue)",
+                () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Process"),
+                null, null, -1, ref ok, ref skipped, ref failed,
+                MI(typeof(BarrierContinuePatch), "Transpiler"));
+
             Add("PortUI.MobileTouchInput.Process",
                 () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Process"),
                 MI(typeof(TouchUiPatches), "MobileTouchProcess_Prefix"),
@@ -469,6 +477,16 @@ namespace AgentTouchFix
             Add("Ports1de.TouchGestureEngine.Move",
                 () => Refl.M(Refl.TPrefer("PortUI", "Ports1de.TouchGestureEngine"), "Move"),
                 MI(typeof(ColdStartGestureGuard), "Move_Prefix"), null, -1, ref ok, ref skipped, ref failed);
+
+            // 1.30.7: event-driven Up->SecondUp hand-off (UpSecondUpPatch) and the
+            // SecondDown-while-Idle gate (SecondDownIdlePatch). Both reflection-only, fail soft.
+            Add("Ports1de.TouchGestureEngine.Up (upsecond)",
+                () => UpSecondUpPatch.TargetMethod(),
+                MI(typeof(UpSecondUpPatch), "Prefix"), null, -1, ref ok, ref skipped, ref failed);
+
+            Add("Ports1de.TouchGestureEngine.SecondDown (seconddownidle)",
+                () => SecondDownIdlePatch.TargetMethod(),
+                MI(typeof(SecondDownIdlePatch), "Prefix"), null, -1, ref ok, ref skipped, ref failed);
 
             Add("PortUI.MobileTouchInput.Process",
                 () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Process"),
