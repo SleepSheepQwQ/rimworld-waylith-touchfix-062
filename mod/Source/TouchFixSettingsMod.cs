@@ -15,8 +15,9 @@ namespace AgentTouchFix
         public volatile bool pickFixEnabled = true;
         public volatile bool guardEnabled = true;
         public volatile bool pinchGuardEnabled = false;
-        public volatile bool toolEndResetEnabled = true;
-        public volatile bool twoFingerResetEnabled = true;
+        // 1.30.7 起默认关，作为兜底（事件驱动 Up->SecondUp 与屏障 break->continue 已接管）。
+        public volatile bool toolEndResetEnabled = false;
+        public volatile bool twoFingerResetEnabled = false;
         public volatile bool diagnosticLoggingEnabled = false;
         public override void ExposeData()
         {
@@ -54,10 +55,10 @@ namespace AgentTouchFix
             Scribe_Values.Look(ref pinchGuardEnabledValue, "pinchGuardEnabled", false);
             pinchGuardEnabled = pinchGuardEnabledValue;
             bool toolEndResetEnabledValue = toolEndResetEnabled;
-            Scribe_Values.Look(ref toolEndResetEnabledValue, "toolEndResetEnabled", true);
+            Scribe_Values.Look(ref toolEndResetEnabledValue, "toolEndResetEnabled", false);
             toolEndResetEnabled = toolEndResetEnabledValue;
             bool twoFingerResetEnabledValue = twoFingerResetEnabled;
-            Scribe_Values.Look(ref twoFingerResetEnabledValue, "twoFingerResetEnabled", true);
+            Scribe_Values.Look(ref twoFingerResetEnabledValue, "twoFingerResetEnabled", false);
             twoFingerResetEnabled = twoFingerResetEnabledValue;
             bool diagnosticLoggingEnabledValue = diagnosticLoggingEnabled;
             Scribe_Values.Look(ref diagnosticLoggingEnabledValue, "diagnosticLoggingEnabled", false);
