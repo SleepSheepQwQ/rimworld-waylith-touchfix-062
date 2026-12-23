@@ -215,7 +215,7 @@ public static class InputState
 			evt.command = MetaDown;
 		}
 
-		internal static void OnKey(Key key, bool pressed, Nullable editCommand = null)
+		internal static void OnKey(Key key, bool pressed, EditCommand? editCommand = null)
 		{
 			if ((uint)key < 120u && key != Key.None && keyDown[(int)key] != pressed)
 			{
@@ -302,10 +302,6 @@ public static class InputState
 
 		internal static void OnGesture(GestureKind kind, GesturePhase phase, float delta, Vector2 translation, Vector2 position)
 		{
-			//IL_000f: Unknown result type (might be due to invalid IL or missing references)
-			//IL_0010: Unknown result type (might be due to invalid IL or missing references)
-			//IL_0016: Unknown result type (might be due to invalid IL or missing references)
-			//IL_0017: Unknown result type (might be due to invalid IL or missing references)
 			MousePosition = position;
 			InputEvent inputEvent = Acquire(InputEventType.Gesture);
 			inputEvent.gestureKind = kind;
@@ -360,9 +356,7 @@ From `Waylith.dll / Waylith.Windowing.dll` (`out/decompile/Waylith/Waylith.decom
 ```csharp
 private static bool IsGamePointer(in PointerEvent e)
 		{
-			//IL_0001: Unknown result type (might be due to invalid IL or missing references)
-			//IL_0007: Invalid comparison between Unknown and I4
-			if ((int)e.Kind != 1)
+			if (e.Kind != PointerKind.Mouse)
 			{
 				return e.IsPrimary;
 			}

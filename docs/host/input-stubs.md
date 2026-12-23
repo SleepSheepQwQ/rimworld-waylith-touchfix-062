@@ -18,4 +18,5 @@ signature not found for `Input` in `out/decompile/Waylith/Waylith.decompiled.cs`
 | PortUI.dll | 0 | 0 |
 | RimWorld.dll | 0 | 0 |
 | UnityStubs.dll | 0 | 0 |
+| Waylith.Windowing.dll | 0 | 0 |
 | Waylith.dll | 0 | 0 |
