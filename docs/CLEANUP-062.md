@@ -1,4 +1,4 @@
-# WTIO Unified Touch Fix — 0.0.62 清理记录（1.31.0）
+# WTIO Unified Touch Fix — 0.0.62 清理记录（1.31.1）
 
 基线：`release/062`（head `aa9db75`）。本分支 `cleanup/merged-patches` 只删除被原生 0.0.62
 **内联在普通代码路径里**的重复补丁，不重构保留项。判定依据为反编译产物
