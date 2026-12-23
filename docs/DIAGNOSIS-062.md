@@ -68,6 +68,23 @@ soft, Harmony ID prefix unchanged (`sleepsheep.waylith.wtio`).
    **Device-verification pending**: the managed layer does not currently consume scale
    for zoom, so this is a verified no-op on today's build until confirmed on hardware.
 
+## 3b. Phantom pinch (Two/Resume stuck) — the other half
+
+`Ports1de.TouchGestureEngine.state` gets stuck in `Two`/`Resume`: a synthetic
+bottom-down with no paired up calls `SecondDown` (`state = Two`, `twoAt = time`),
+and only a paired `SecondUp` resets it; `Advance(long)` has **no timeout** for
+`Two`/`Resume`. The engine then treats a single finger as the second finger, so
+vertical drags zoom instead of panning, and the no-finger watchdog is blocked
+because `touchCount` never reaches 0 (the orphan down keeps a finger counted).
+
+Fix: `ColdStartGestureGuard.ResetStuckTwoFinger()` (Postfix on
+`TouchGestureEngine.Advance`) forces the engine back to `Idle` and clears the
+`two*` fields only when the engine is in `Two`/`Resume` AND both `time-twoAt`
+and `time-lastMove` exceed `TwoFingerStuckMs` (1500 ms). Gated by
+`WTIO_Settings_TwoFingerReset` (default on) / `agenttouchfix.twofingerreset`.
+Accepted tradeoff (documented in the method): a genuine two-finger hold longer
+than the threshold is reset; a live moving pinch is never cut.
+
 ## 4. Switches & fallback
 
 - Mod setting **"guard"** (default **on**) merges watchdog + cold-start reset. The file
