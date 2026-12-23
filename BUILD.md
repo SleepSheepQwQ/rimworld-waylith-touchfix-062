@@ -53,6 +53,16 @@ The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/
   file. It clears the stuck `drawingTool`/`blockedTool`/`ready` state and cancels the toolbar only
   when no finger is down (`NoFingersActive()`), so a live drag is never cut short and no map command
   is dispatched (the UI barrier is preserved). Counter-example reasoning is in the method's XML doc.
+- Fix B2 (phantom pinch): `Ports1de.TouchGestureEngine.state` gets stuck in `Two`/`Resume` when a
+  synthetic bottom-down has no paired up (`SecondDown` sets `Two` + `twoAt`; only `SecondUp`
+  resets, and `Advance` has no timeout for `Two`/`Resume`), so a single finger is treated as the
+  second finger (vertical = zoom) and the no-finger watchdog is blocked because `touchCount` never
+  reaches 0. Added `ColdStartGestureGuard.ResetStuckTwoFinger()` (Postfix on `TouchGestureEngine.Advance`),
+  gated by the new `WTIO_Settings_TwoFingerReset` switch (default on) / `agenttouchfix.twofingerreset`
+  file. It forces the engine back to `Idle` and clears the `two*` fields only when the engine is in
+  `Two`/`Resume` AND both `time-twoAt` and `time-lastMove` exceed the threshold (1500 ms), so a live
+  moving pinch is never cut. Accepted tradeoff (noted in the method's XML doc): a genuine two-finger
+  hold longer than the threshold is reset.
 
 ## 1.30.2 change summary
 

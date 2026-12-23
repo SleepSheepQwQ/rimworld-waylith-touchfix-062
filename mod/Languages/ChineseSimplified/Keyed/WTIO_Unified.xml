@@ -14,6 +14,7 @@
   <WTIO_Settings_Guard>冷启动 / 卡死手势守卫</WTIO_Settings_Guard>
   <WTIO_Settings_Pinch>捏合缩放守卫（实验）</WTIO_Settings_Pinch>
   <WTIO_Settings_ToolEndReset>抬手复位（修复卡死的框选）</WTIO_Settings_ToolEndReset>
+  <WTIO_Settings_TwoFingerReset>双指卡死复位（修复误缩放）</WTIO_Settings_TwoFingerReset>
   <WTIO_Settings_Logging>写入诊断日志（默认关闭）</WTIO_Settings_Logging>
   <WTIO_Settings_On>开</WTIO_Settings_On>
   <WTIO_Settings_Off>关</WTIO_Settings_Off>

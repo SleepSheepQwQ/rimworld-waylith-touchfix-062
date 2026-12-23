@@ -45,6 +45,12 @@ namespace AgentTouchFix
         // may be cut short - that is the documented tradeoff of a stuck-state watchdog.
         internal const long StuckMs = 1500L;
 
+        // Two-finger state timeout. A synthetic bottom-down with no paired up leaves the
+        // engine stuck in Two/Resume forever, so a single finger is treated as the second finger
+        // (vertical = zoom). This unconditional timeout reset is independent of the no-finger
+        // gate because touchCount never reaches 0 in that case.
+        internal const long TwoFingerStuckMs = 1500L;
+
         internal const string GuardFlagPath = "/data/data/com.ports1de.waylith/files/game/agenttouchfix.guard";
 
         private static int _guardFlag = -1;
@@ -96,6 +102,31 @@ namespace AgentTouchFix
             }
         }
 
+        // Two-finger stuck-state reset (default on). A synthetic bottom-down with no paired up
+        // leaves PortUI.TouchGestureEngine.state stuck in Two/Resume forever; Advance has no
+        // timeout for Two/Resume, so a single finger is treated as the second finger (vertical =
+        // zoom). This reset forces the engine back to Idle after TwoFingerStuckMs with no movement.
+        internal const string TwoFingerResetFlagPath =
+            "/data/data/com.ports1de.waylith/files/game/agenttouchfix.twofingerreset";
+
+        private static int _twoFingerResetFlag = -1;
+        private static bool _twoFingerResetResolved;
+
+        internal static bool TwoFingerResetEnabled
+        {
+            get
+            {
+                if (!_twoFingerResetResolved)
+                {
+                    _twoFingerResetResolved = true;
+                    bool fileOn = false;
+                    try { fileOn = File.Exists(TwoFingerResetFlagPath); } catch { }
+                    _twoFingerResetFlag = fileOn ? 1 : (TouchFixSettingsMod.TwoFingerResetEnabled ? 1 : 0);
+                }
+                return _twoFingerResetFlag == 1;
+            }
+        }
+
         // ---------------------------------------------------------------- helpers
 
         internal static Type ResolveEngine()
@@ -144,6 +175,16 @@ namespace AgentTouchFix
             FieldInfo idle = stateType.GetField("Idle", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
             if (idle == null) return false;
             try { return s.Equals(idle.GetValue(null)); } catch { return false; }
+        }
+
+        private static bool IsTwoOrResumeState(object engine)
+        {
+            object s = ReadState(engine);
+            if (s == null) return false;
+            Type stateType = Engine().GetNestedType("State", BindingFlags.NonPublic);
+            if (stateType == null) return false;
+            string name = Enum.GetName(stateType, s);
+            return name == "Two" || name == "Resume";
         }
 
         private static long ReadLastMove(object engine)
@@ -300,6 +341,9 @@ namespace AgentTouchFix
             if (!GuardEnabled) return;
             try
             {
+                // Two/Resume stuck-state reset: independent of the no-finger gate, because a
+                // synthetic bottom-down with no paired up keeps touchCount > 0 forever.
+                ResetStuckTwoFinger(__instance, time);
                 if (__instance == null) return;
                 if (IsIdleState(__instance)) return;
                 if (!NoFingersActive()) return;   // a finger may still be down: never cancel
@@ -311,6 +355,56 @@ namespace AgentTouchFix
                 Refl.Info("gesture watchdog: engine stuck > " + StuckMs + "ms -> Cancel()");
             }
             catch (Exception e) { Refl.Err("gesture watchdog: " + e.Message); }
+        }
+
+        /// <summary>
+        /// Unconditional timeout reset for PortUI.TouchGestureEngine stuck in Two/Resume.
+        /// Root cause: a synthetic bottom-down with no paired up sets state=Two + twoAt
+        /// (SecondDown) and only a paired SecondUp resets it; Advance(long) has no timeout for
+        /// Two/Resume. The engine then treats a single finger as the second finger (vertical =
+        /// zoom). NoFingersActive() cannot rescue this because touchCount never reaches 0 (the
+        /// orphan down keeps a finger counted), so the reset must be unconditional.
+        ///
+        /// Counter-example tradeoff: a genuine two-finger hold longer than TwoFingerStuckMs is
+        /// reset to Idle. That is accepted: a human two-finger hold beyond ~1.5 s with no movement
+        /// is rare, and the alternative (stuck zoom) is worse. The reset only fires when the engine
+        /// is in Two/Resume AND both time-twoAt and time-lastMove exceed the threshold, so a live
+        /// pinch that keeps moving is never cut.
+        /// </summary>
+        private static void ResetStuckTwoFinger(object engine, long time)
+        {
+            if (!TwoFingerResetEnabled) return;
+            try
+            {
+                if (engine == null) return;
+                if (!IsTwoOrResumeState(engine)) return;
+                long twoAt = ReadTwoAt(engine);
+                long lastMove = ReadLastMove(engine);
+                if (time - twoAt <= TwoFingerStuckMs) return;
+                if (time - lastMove <= TwoFingerStuckMs) return;
+
+                Type engineType = Engine();
+                FieldInfo state = Refl.F(engineType, "state");
+                Type stateType = engineType.GetNestedType("State", BindingFlags.NonPublic);
+                if (state == null || stateType == null) return;
+                FieldInfo idle = stateType.GetField("Idle", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                if (idle == null) return;
+                state.SetValue(engine, idle.GetValue(null));
+
+                string[] fields = { "twoX", "twoY", "twoStartX", "twoStartY", "twoDistance",
+                                    "twoStartDistance", "twoMoved", "twoPan", "twoUi", "twoAt" };
+                for (int i = 0; i < fields.Length; i++)
+                {
+                    FieldInfo f = Refl.F(engineType, fields[i]);
+                    if (f == null) continue;
+                    if (f.FieldType == typeof(long)) f.SetValue(engine, 0L);
+                    else if (f.FieldType == typeof(bool)) f.SetValue(engine, false);
+                    else if (f.FieldType == typeof(float)) f.SetValue(engine, 0f);
+                }
+                Refl.Info("two-finger reset: engine stuck in Two/Resume > " + TwoFingerStuckMs
+                          + "ms -> forced Idle");
+            }
+            catch (Exception e) { Refl.Err("two-finger reset: " + e.Message); }
         }
 
         /// <summary>

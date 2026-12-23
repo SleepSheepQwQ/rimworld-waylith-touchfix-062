@@ -16,6 +16,7 @@ namespace AgentTouchFix
         public volatile bool guardEnabled = true;
         public volatile bool pinchGuardEnabled = false;
         public volatile bool toolEndResetEnabled = true;
+        public volatile bool twoFingerResetEnabled = true;
         public volatile bool diagnosticLoggingEnabled = false;
         public override void ExposeData()
         {
@@ -55,6 +56,9 @@ namespace AgentTouchFix
             bool toolEndResetEnabledValue = toolEndResetEnabled;
             Scribe_Values.Look(ref toolEndResetEnabledValue, "toolEndResetEnabled", true);
             toolEndResetEnabled = toolEndResetEnabledValue;
+            bool twoFingerResetEnabledValue = twoFingerResetEnabled;
+            Scribe_Values.Look(ref twoFingerResetEnabledValue, "twoFingerResetEnabled", true);
+            twoFingerResetEnabled = twoFingerResetEnabledValue;
             bool diagnosticLoggingEnabledValue = diagnosticLoggingEnabled;
             Scribe_Values.Look(ref diagnosticLoggingEnabledValue, "diagnosticLoggingEnabled", false);
             diagnosticLoggingEnabled = diagnosticLoggingEnabledValue;
@@ -75,6 +79,7 @@ namespace AgentTouchFix
         internal static bool GuardEnabled => settings == null || settings.guardEnabled;
         internal static bool PinchGuardEnabled => settings != null && settings.pinchGuardEnabled;
         internal static bool ToolEndResetEnabled => settings == null || settings.toolEndResetEnabled;
+        internal static bool TwoFingerResetEnabled => settings == null || settings.twoFingerResetEnabled;
         internal static bool DiagnosticLoggingEnabled => settings != null && settings.diagnosticLoggingEnabled;
         public TouchFixSettingsMod(ModContentPack content) : base(content) { settings = GetSettings<TouchFixSettings>(); }
         public override string SettingsCategory() => "WTIO_Settings_Category".Translate();
@@ -156,6 +161,12 @@ namespace AgentTouchFix
             if (DrawSwitch(new Rect(x, y, w, h), "WTIO_Settings_ToolEndReset".Translate(), ToolEndResetEnabled))
             {
                 settings.toolEndResetEnabled = !settings.toolEndResetEnabled;
+                WriteSettings();
+            }
+            y += h + 3f;
+            if (DrawSwitch(new Rect(x, y, w, h), "WTIO_Settings_TwoFingerReset".Translate(), TwoFingerResetEnabled))
+            {
+                settings.twoFingerResetEnabled = !settings.twoFingerResetEnabled;
                 WriteSettings();
             }
             y += h + 3f;

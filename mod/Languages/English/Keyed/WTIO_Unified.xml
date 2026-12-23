@@ -14,6 +14,7 @@
   <WTIO_Settings_Guard>Cold-start / stuck-gesture guard</WTIO_Settings_Guard>
   <WTIO_Settings_Pinch>Pinch-zoom guard (experimental)</WTIO_Settings_Pinch>
   <WTIO_Settings_ToolEndReset>Tool-end release reset (fixes stuck drag box)</WTIO_Settings_ToolEndReset>
+  <WTIO_Settings_TwoFingerReset>Two-finger stuck-state reset (fixes phantom zoom)</WTIO_Settings_TwoFingerReset>
   <WTIO_Settings_Logging>Diagnostic file logging (off by default)</WTIO_Settings_Logging>
   <WTIO_Settings_On>ON</WTIO_Settings_On>
   <WTIO_Settings_Off>OFF</WTIO_Settings_Off>

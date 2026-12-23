@@ -7,5 +7,5 @@
   <supportedVersions>
     <li>1.7</li>
   </supportedVersions>
-  <description>Unified runtime touch fixes for RimWorld 1.7 on Waylith 0.0.62. Fixes EdgeScreenScroll forced-false (setting untoggleable). Adds cold-start / stuck-gesture guard (enabled by default), an experimental pinch zoom guard (disabled by default), and a tool-end release reset that clears a stuck drag box when a release lands in the UI strip (enabled by default). Controlled by the agenttouchfix.guard and agenttouchfix.toolendreset files. Disable original AgentTouchFix and standalone WTIO modules before use.</description>
+  <description>Unified runtime touch fixes for RimWorld 1.7 on Waylith 0.0.62. Fixes EdgeScreenScroll forced-false (setting untoggleable). Adds cold-start / stuck-gesture guard (enabled by default), an experimental pinch zoom guard (disabled by default), and a tool-end release reset that clears a stuck drag box when a release lands in the UI strip (enabled by default), plus a two-finger stuck-state reset that clears a phantom pinch when a synthetic second down has no paired up (enabled by default). Controlled by the agenttouchfix.guard, agenttouchfix.toolendreset and agenttouchfix.twofingerreset files. Disable original AgentTouchFix and standalone WTIO modules before use.</description>
 </ModMetaData>
