@@ -70,7 +70,10 @@ namespace AgentTouchFix
         // Two/Resume stuck-state frame-count trigger. A synthetic bottom-down with no paired up
         // keeps the engine in Two/Resume; a paired SecondUp leaves that state (and resets
         // _twoFrames), so _twoFrames >= this means no SecondUp arrived for this many frames.
-        internal const int TwoFingerStuckFrames = 120;
+        // Tradeoff: a genuine two-finger pinch that is held still for longer than ~4 s (240
+        // frames at 60 fps) with no movement is cut short; a live moving pinch never is, because
+        // a SecondUp or any state change resets the counter.
+        internal const int TwoFingerStuckFrames = 240;
 
         internal static bool GuardEnabled
         {
