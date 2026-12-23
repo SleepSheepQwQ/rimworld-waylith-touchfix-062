@@ -10,7 +10,7 @@ Current build and verification record for the Waylith Android port (target 0.0.6
 | packageId | `sleepsheep.waylith.wtio` |
 | Project | `mod/AgentTouchFix.csproj` (legacy project filename) |
 | Assembly | `WTIOUnifiedTouchFix.dll` |
-| Version | `1.31.0` |
+| Version | `1.31.1` |
 | Target | RimWorld 1.7 / Waylith Android `0.0.62` (`com.ports1de.waylith`) |
 | License | MIT |
 
@@ -36,17 +36,17 @@ WTIOUnifiedTouchFix/Languages/{English,ChineseSimplified,Russian}/Keyed/WTIO_Uni
 
 The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/game assemblies staged into the mod.
 
-## 1.31.0 change summary
+## 1.31.1 change summary
 
-- Single-point root fix for the Waylith input bridge (`BridgeReleasePatch.cs`): the bridge's
+- Single-point root fix for RimWorld's own input bridge (`WindowBridgeReleasePatch.cs`): the bridge's
   `OnButton(window, in PointerEvent, bool pressed)` guards every release behind
   `IsGamePointer(e)`, so once the primary pointer switches the old pointer's release is dropped
   and `InputState.buttonDown[]` stays true until restart. The prefix now only intercepts the
   non-game-pointer release (`pressed == false && !IsGamePointer(e)`) and feeds it straight into
-  `InputState.OnMouseButton(ToMouseButton(e.Button), false, MousePosition)`, returning `false`
+  `InputSystem.QueueMouseButton((int)e.Button, false, _position)`, returning `false`
   (skip the native drop). Presses and game-pointer releases still return `true` (native handles
   them). Reflection-only, fail soft, one `Refl.Warn` on failure. Switch
-  `agenttouchfix.bridgerelease.off` (default on).
+  `agenttouchfix.windowrelease.off` (default on).
 - Removed the pointer-count compensation (`PointerReleasePatch.cs`) and the barrier
   break->continue transpiler (`BarrierContinuePatch.cs`): the root fix above makes both redundant.
 - Diagnostic trace (`TracePatch.cs`) is now **default off**; `agenttouchfix.trace.on` enables it
