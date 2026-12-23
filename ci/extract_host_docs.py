@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract host-input decompiled type blocks into docs/host/*.md.
+"""Extract host-input decompiled members into docs/host/*.md (brace-aware).
 
 Usage: extract_host_docs.py <decompiled-dir> <docs-host-dir>
 """
@@ -33,49 +33,49 @@ TYPE_START = re.compile(
 )
 
 
-def extract_type_block(text, type_name):
-    """Return the source block for the type whose name matches `type_name`."""
-    matches = list(TYPE_START.finditer(text))
-    for idx, m in enumerate(matches):
-        declared = m.group(2)
-        if declared == type_name or declared.split(".")[-1] == type_name.split(".")[-1]:
-            start = m.start()
-            end = matches[idx + 1].start() if idx + 1 < len(matches) else len(text)
-            return text[start:end].strip()
-    return None
-
-
-def extract_enclosing_block(text, needle):
-    """Isolate the top-level type block that contains `needle`."""
-    pos = text.find(needle)
-    if pos == -1:
-        return None
-    matches = list(TYPE_START.finditer(text))
-    enclosing = None
-    for m in matches:
-        if m.start() <= pos:
-            enclosing = m
-        else:
+def member_block(text, start_line):
+    """Expand from start_line (0-based) to the matching closing brace."""
+    lines = text.splitlines()
+    depth = 0
+    started = False
+    out = []
+    for i in range(start_line, len(lines)):
+        line = lines[i]
+        out.append(line)
+        depth += line.count("{") - line.count("}")
+        if "{" in line:
+            started = True
+        if started and depth <= 0:
             break
-    if enclosing is None:
-        return None
-    idx = matches.index(enclosing)
-    end = matches[idx + 1].start() if idx + 1 < len(matches) else len(text)
-    return text[enclosing.start():end].strip()
+    return "\n".join(out).strip()
 
 
-def section(decompiled, type_name, heading, dll_hint):
-    path, text = find_file(decompiled, type_name)
+def extract_member(decompiled, needle, kind):
+    """kind: 'type' or 'method'."""
+    path, text = find_file(decompiled, needle)
     if not path:
-        return f"### {heading}\n\n_NOT FOUND (`{type_name}` in {decompiled})\n"
-    block = extract_type_block(text, type_name)
-    if not block:
-        return f"### {heading}\n\nFound `{type_name}` but could not isolate its block in `{os.path.relpath(path)}`.\n"
-    return (
-        f"### {heading}\n\n"
-        f"From `{dll_hint}` (`{os.path.relpath(path)}`)\n\n"
-        f"```csharp\n{block}\n```\n"
-    )
+        return None, f"_NOT FOUND (`{needle}` in {decompiled})"
+    lines = text.splitlines()
+    if kind == "type":
+        pat = re.compile(
+            r"^\s*(?:public|internal|private|protected|static|\s)*"
+            r"(?:sealed\s+|abstract\s+|partial\s+|ref\s+|unsafe\s+)*"
+            r"(class|struct|interface|enum)\s+" + re.escape(needle.split(".")[-1]) + r"\b"
+        )
+    else:
+        pat = re.compile(r"^\s*(?:public|private|protected|internal|static|\s)*\b[\w<>\[\],.\s]*\b" + re.escape(needle) + r"\s*\(")
+    for idx, line in enumerate(lines):
+        if pat.search(line):
+            block = member_block(text, idx)
+            return block, f"`{os.path.relpath(path)}`"
+    return None, f"signature not found for `{needle}` in `{os.path.relpath(path)}`"
+
+
+def section(decompiled, needle, kind, heading, dll_hint):
+    block, src = extract_member(decompiled, needle, kind)
+    if block is None:
+        return f"### {heading}\n\n{src}\n"
+    return f"### {heading}\n\nFrom `{dll_hint}` ({src})\n\n```csharp\n{block}\n```\n"
 
 
 def main():
@@ -86,42 +86,27 @@ def main():
     os.makedirs(outdir, exist_ok=True)
 
     stubs = "\n".join(
-        section(decompiled, t, h, "UnityStubs.dll")
-        for t, h in [
-            ("Input", "UnityEngine.Input (UnityStubs.dll)"),
-        ]
+        section(decompiled, t, "type", h, "UnityStubs.dll")
+        for t, h in [("Input", "UnityEngine.Input (UnityStubs.dll)")]
     )
 
-    def waylith_section(type_or_method, heading, dll_hint):
-        path, text = find_file(decompiled, type_or_method)
-        if not path:
-            return f"### {heading}\n\n_NOT FOUND (`{type_or_method}` in {decompiled})\n"
-        block = extract_type_block(text, type_or_method) or extract_enclosing_block(text, type_or_method)
-        if not block:
-            return f"### {heading}\n\nFound `{type_or_method}` but could not isolate its block in `{os.path.relpath(path)}`.\n"
-        return (
-            f"### {heading}\n\n"
-            f"From `{dll_hint}` (`{os.path.relpath(path)}`)\n\n"
-            f"```csharp\n{block}\n```\n"
-        )
+    def waylith(needle, kind, heading, dll_hint):
+        return section(decompiled, needle, kind, heading, dll_hint)
 
-    waylith = "\n".join(
-        waylith_section(t, h, dll)
-        for t, h, dll in [
-            ("InputState", "Waylith.InputState", "Waylith.dll"),
-            ("IsGamePointer", "Waylith.IsGamePointer", "Waylith.dll / Waylith.Windowing.dll"),
-            ("OnButton", "Waylith.OnButton", "Waylith.dll / Waylith.Windowing.dll"),
-            ("PointerEvent", "Waylith.Windowing.PointerEvent", "Waylith.Windowing.dll"),
-        ]
-    )
+    waylith_doc = "\n".join([
+        waylith("InputState", "type", "Waylith.InputState", "Waylith.dll"),
+        waylith("IsGamePointer", "method", "Waylith.IsGamePointer", "Waylith.dll / Waylith.Windowing.dll"),
+        waylith("OnButton", "method", "Waylith.OnButton", "Waylith.dll / Waylith.Windowing.dll"),
+        waylith("PointerEvent", "type", "Waylith.Windowing.PointerEvent", "Waylith.Windowing.dll"),
+    ])
 
     with open(os.path.join(outdir, "input-stubs.md"), "w", encoding="utf-8") as fh:
-        fh.write(f"# Host input stubs — decompiled (v0.0.62)\n\n"
-                 f"Decompiled from `dlls/0.0.62/UnityStubs.dll` via ilspycmd.\n\n{stubs}\n")
+        fh.write("# Host input stubs — decompiled (v0.0.62)\n\n"
+                 "Decompiled from `dlls/0.0.62/UnityStubs.dll` via ilspycmd.\n\n" + stubs + "\n")
 
     with open(os.path.join(outdir, "waylith-input.md"), "w", encoding="utf-8") as fh:
-        fh.write(f"# Waylith input — decompiled (v0.0.62)\n\n"
-                 f"Decompiled from `dlls/0.0.62/Waylith.dll` and `dlls/0.0.62/Waylith.Windowing.dll` via ilspycmd.\n\n{waylith}\n")
+        fh.write("# Waylith input — decompiled (v0.0.62)\n\n"
+                 "Decompiled from `dlls/0.0.62/Waylith.dll` and `dlls/0.0.62/Waylith.Windowing.dll` via ilspycmd.\n\n" + waylith_doc + "\n")
 
     print("wrote docs/host/input-stubs.md and docs/host/waylith-input.md")
     return 0
