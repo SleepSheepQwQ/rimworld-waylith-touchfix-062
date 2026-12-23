@@ -10,7 +10,7 @@ Current build and verification record for the Waylith Android port (target 0.0.6
 | packageId | `sleepsheep.waylith.wtio` |
 | Project | `mod/AgentTouchFix.csproj` (legacy project filename) |
 | Assembly | `WTIOUnifiedTouchFix.dll` |
-| Version | `1.29.0` |
+| Version | `1.30.0` |
 | Target | RimWorld 1.7 / Waylith Android `0.0.62` (`com.ports1de.waylith`) |
 | License | MIT |
 
@@ -35,6 +35,22 @@ WTIOUnifiedTouchFix/Languages/{English,ChineseSimplified,Russian}/Keyed/WTIO_Uni
 ```
 
 The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/game assemblies staged into the mod.
+
+## 1.30.0 change summary
+
+Removed patches that native 0.0.62 already handles, so the mod only keeps what the
+game still needs:
+- Checkbox / toggle snap-back fix (`ToggleFixPatches` + `ToggleFixLogic`) removed:
+  native `MobileToggles.Tap` already intercepts `Widgets.ToggleInvisibleDraggable`
+  and `Contact.Accept` swallows the phantom second press via the identical native
+  `ToggleFixLogic` (SwallowWindowMs=90 / SameSpotPx=24).
+- `EdgeScrollFix` Fix 1 (pickerBounds staleness) and Fix 2 (nativeTarget stale
+  IsTargeting) removed: native resets `pickerBounds` every repaint frame
+  (`PortUI.decompiled.cs:10751`) and recomputes `nativeTarget` every `Process`
+  (`:14641`), so the mod's clearing was redundant. Fix 3 (EdgeScreenScroll
+  forced-false) is kept because native still forces the getter to false (`:10667`).
+- Dropped the now-orphaned `checkboxFixEnabled` setting and the
+  `WTIO_Settings_Checkbox` translation key in all three languages.
 
 ## 1.29.0 change summary
 
