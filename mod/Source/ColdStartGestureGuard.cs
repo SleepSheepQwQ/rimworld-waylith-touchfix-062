@@ -69,6 +69,33 @@ namespace AgentTouchFix
 
         internal static bool PinchGuardEnabled => TouchFixSettingsMod.PinchGuardEnabled;
 
+        // ToolEnd release reset (default on, independent of the master guard switch). A release that
+        // lands in the UI strip is swallowed by the blockedTool branch of MobileTouchInput.Process
+        // (it clears blockedTool and continues, never reaching the branch that resets drawingTool),
+        // so drawingTool stays true and Selector.dragBox recomputes every frame. This reset clears the
+        // stuck drawing-tool state the moment we can prove no finger is down. It never dispatches a
+        // map command, so the UI barrier semantics are preserved.
+        internal const string ToolEndResetFlagPath =
+            "/data/data/com.ports1de.waylith/files/game/agenttouchfix.toolendreset";
+
+        private static int _toolEndResetFlag = -1;
+        private static bool _toolEndResetResolved;
+
+        internal static bool ToolEndResetEnabled
+        {
+            get
+            {
+                if (!_toolEndResetResolved)
+                {
+                    _toolEndResetResolved = true;
+                    bool fileOn = false;
+                    try { fileOn = File.Exists(ToolEndResetFlagPath); } catch { }
+                    _toolEndResetFlag = fileOn ? 1 : (TouchFixSettingsMod.ToolEndResetEnabled ? 1 : 0);
+                }
+                return _toolEndResetFlag == 1;
+            }
+        }
+
         // ---------------------------------------------------------------- helpers
 
         internal static Type ResolveEngine()
@@ -292,11 +319,16 @@ namespace AgentTouchFix
         /// </summary>
         internal static void Process_Postfix(bool enabled)
         {
-            if (!GuardEnabled) return;
             try
             {
-                WatchdogToolState();
-                ColdStartReset();
+                if (GuardEnabled)
+                {
+                    WatchdogToolState();
+                    ColdStartReset();
+                }
+                // Independent of the master guard switch: the tool-end release reset has its own
+                // on/off switch (WTIO_Settings_ToolEndReset / agenttouchfix.toolendreset).
+                ResetStuckToolOnRelease();
             }
             catch (Exception e) { Refl.Err("touch watchdog: " + e.Message); }
         }
@@ -331,6 +363,50 @@ namespace AgentTouchFix
             ClearToolbar();
             _toolSinceMs = -100000L;
             Refl.Info("touch watchdog: stuck drawingTool/blockedTool > " + StuckMs + "ms with no finger -> cleared");
+        }
+
+        /// <summary>
+        /// Immediate reset of the stuck drawing-tool state (the complement of the 1500 ms watchdog).
+        /// Root cause: MobileTouchInput.Process clears blockedTool and continues when a ToolEnd lands
+        /// in the UI strip, so it never reaches the branch that resets drawingTool; the routing layer
+        /// then keeps synthesising a held left button and Selector.dragBox recomputes from its fixed
+        /// anchor every frame, spreading upward from the bottom.
+        ///
+        /// Counter-example reasoning (why this is safe):
+        ///  * A real UI tap is still blocked: TouchUiPatches.Block keeps gating map dispatch; this
+        ///    method only clears drawingTool/blockedTool/ready and cancels the toolbar, it never
+        ///    enqueues or dispatches a map command, so the barrier semantics are untouched.
+        ///  * A normal map drag is never ended early: while a finger is genuinely down
+        ///    (NoFingersActive() == false) this method returns without touching state, so a live
+        ///    drag-box is left alone. Only when drawingTool is stuck true AND no finger is down
+        ///    (i.e. a ToolEnd was swallowed while blocked, or dropped by an absorbing window /
+        ///    a full queue) does it clear the state - exactly the End path (:248-256) that native
+        ///    skipped.
+        ///  * Two-finger edge case: if a second finger is still down, NoFingersActive() stays false
+        ///    and the first finger's drag is preserved; the reset only fires once every finger is up.
+        /// </summary>
+        private static void ResetStuckToolOnRelease()
+        {
+            if (!ToolEndResetEnabled) return;
+            try
+            {
+                Type mti = MobileInput();
+                if (mti == null) return;
+                FieldInfo drawing = Refl.F(mti, "drawingTool");
+                if (drawing == null) return;
+                bool drawingTool = (bool)drawing.GetValue(null);
+                if (!drawingTool) return;
+                if (!NoFingersActive()) return;   // a finger may still be down: never cut a live drag
+
+                drawing.SetValue(null, false);
+                FieldInfo blocked = Refl.F(mti, "blockedTool");
+                if (blocked != null) blocked.SetValue(null, false);
+                FieldInfo ready = Refl.F(mti, "ready");
+                if (ready != null) ready.SetValue(null, false);
+                ClearToolbar();   // tears down the toolbar + drag box (End path equivalent)
+                Refl.Info("tool-end reset: stuck drawingTool cleared (ToolEnd was blocked/dropped)");
+            }
+            catch (Exception e) { Refl.Err("tool-end reset: " + e.Message); }
         }
 
         // ---------------------------------------------------------------- 2. cold start reset

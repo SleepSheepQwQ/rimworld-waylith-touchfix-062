@@ -15,6 +15,7 @@ namespace AgentTouchFix
         public volatile bool pickFixEnabled = true;
         public volatile bool guardEnabled = true;
         public volatile bool pinchGuardEnabled = false;
+        public volatile bool toolEndResetEnabled = true;
         public volatile bool diagnosticLoggingEnabled = false;
         public override void ExposeData()
         {
@@ -51,6 +52,9 @@ namespace AgentTouchFix
             bool pinchGuardEnabledValue = pinchGuardEnabled;
             Scribe_Values.Look(ref pinchGuardEnabledValue, "pinchGuardEnabled", false);
             pinchGuardEnabled = pinchGuardEnabledValue;
+            bool toolEndResetEnabledValue = toolEndResetEnabled;
+            Scribe_Values.Look(ref toolEndResetEnabledValue, "toolEndResetEnabled", true);
+            toolEndResetEnabled = toolEndResetEnabledValue;
             bool diagnosticLoggingEnabledValue = diagnosticLoggingEnabled;
             Scribe_Values.Look(ref diagnosticLoggingEnabledValue, "diagnosticLoggingEnabled", false);
             diagnosticLoggingEnabled = diagnosticLoggingEnabledValue;
@@ -70,6 +74,7 @@ namespace AgentTouchFix
         internal static bool PickFixEnabled => settings == null || settings.pickFixEnabled;
         internal static bool GuardEnabled => settings == null || settings.guardEnabled;
         internal static bool PinchGuardEnabled => settings != null && settings.pinchGuardEnabled;
+        internal static bool ToolEndResetEnabled => settings == null || settings.toolEndResetEnabled;
         internal static bool DiagnosticLoggingEnabled => settings != null && settings.diagnosticLoggingEnabled;
         public TouchFixSettingsMod(ModContentPack content) : base(content) { settings = GetSettings<TouchFixSettings>(); }
         public override string SettingsCategory() => "WTIO_Settings_Category".Translate();
@@ -145,6 +150,12 @@ namespace AgentTouchFix
             if (DrawSwitch(new Rect(x, y, w, h), "WTIO_Settings_Pinch".Translate(), PinchGuardEnabled))
             {
                 settings.pinchGuardEnabled = !settings.pinchGuardEnabled;
+                WriteSettings();
+            }
+            y += h + 3f;
+            if (DrawSwitch(new Rect(x, y, w, h), "WTIO_Settings_ToolEndReset".Translate(), ToolEndResetEnabled))
+            {
+                settings.toolEndResetEnabled = !settings.toolEndResetEnabled;
                 WriteSettings();
             }
             y += h + 3f;

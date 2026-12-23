@@ -13,6 +13,7 @@
   <WTIO_Settings_PrecisePick>Точный выбор объектов</WTIO_Settings_PrecisePick>
   <WTIO_Settings_Guard>Охранник холодного пуска / застревания жестов</WTIO_Settings_Guard>
   <WTIO_Settings_Pinch>Охранник масштабирования pinch (эксперимент)</WTIO_Settings_Pinch>
+  <WTIO_Settings_ToolEndReset>Сброс по отпусканию (убирает зависший drag box)</WTIO_Settings_ToolEndReset>
   <WTIO_Settings_Logging>Запись диагностического журнала (по умолчанию выкл.)</WTIO_Settings_Logging>
   <WTIO_Settings_On>Вкл</WTIO_Settings_On>
   <WTIO_Settings_Off>Выкл</WTIO_Settings_Off>

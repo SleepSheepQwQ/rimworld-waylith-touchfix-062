@@ -3,9 +3,9 @@
   <name>WTIO Unified Touch Fix</name>
   <author>SleepSheepQwQ (original AgentTouchFix; WTIO adaptation)</author>
   <packageId>sleepsheep.waylith.wtio</packageId>
-  <modVersion>1.30.3</modVersion>
+  <modVersion>1.30.4</modVersion>
   <supportedVersions>
     <li>1.7</li>
   </supportedVersions>
-  <description>Unified runtime touch fixes for RimWorld 1.7 on Waylith 0.0.62. Fixes EdgeScreenScroll forced-false (setting untoggleable). Adds cold-start / stuck-gesture guard (enabled by default) and an experimental pinch zoom guard (disabled by default), controlled by the agenttouchfix.guard file. Disable original AgentTouchFix and standalone WTIO modules before use.</description>
+  <description>Unified runtime touch fixes for RimWorld 1.7 on Waylith 0.0.62. Fixes EdgeScreenScroll forced-false (setting untoggleable). Adds cold-start / stuck-gesture guard (enabled by default), an experimental pinch zoom guard (disabled by default), and a tool-end release reset that clears a stuck drag box when a release lands in the UI strip (enabled by default). Controlled by the agenttouchfix.guard and agenttouchfix.toolendreset files. Disable original AgentTouchFix and standalone WTIO modules before use.</description>
 </ModMetaData>

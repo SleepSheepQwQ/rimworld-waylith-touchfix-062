@@ -10,7 +10,7 @@ Current build and verification record for the Waylith Android port (target 0.0.6
 | packageId | `sleepsheep.waylith.wtio` |
 | Project | `mod/AgentTouchFix.csproj` (legacy project filename) |
 | Assembly | `WTIOUnifiedTouchFix.dll` |
-| Version | `1.30.2` |
+| Version | `1.30.4` |
 | Target | RimWorld 1.7 / Waylith Android `0.0.62` (`com.ports1de.waylith`) |
 | License | MIT |
 
@@ -35,6 +35,24 @@ WTIOUnifiedTouchFix/Languages/{English,ChineseSimplified,Russian}/Keyed/WTIO_Uni
 ```
 
 The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/game assemblies staged into the mod.
+
+## 1.30.4 change summary
+
+- Fix A (build/runtime): `EdgeScrollFix.TouchEdgeScroll_Prefix` no longer declares a `__result`
+  parameter. `PortUI.LegacyMobileControls.TouchEdgeScroll` returns `void`, so Harmony 2.x treats a
+  prefix parameter literally named `__result` as the result of a value-returning method and throws
+  "A void operation has no result" at patch time (`failed=1`). The parameter is now a plain
+  `ref bool result` that binds positionally to the native `ref bool` argument; the prefix still
+  returns `false` to skip PortUI's forced-false, keeping `EdgeScreenScroll` toggleable.
+- Fix B (device symptom): a `ToolEnd` that lands in the UI strip is swallowed by the
+  `blockedTool` branch of `MobileTouchInput.Process`, which clears `blockedTool` and continues
+  without ever resetting `drawingTool`; the routing layer then keeps synthesising a held left
+  button and `Selector.dragBox` recomputes from its fixed anchor every frame, spreading upward.
+  Added `ColdStartGestureGuard.ResetStuckToolOnRelease()` (Postfix on `MobileTouchInput.Process`),
+  gated by the new `WTIO_Settings_ToolEndReset` switch (default on) / `agenttouchfix.toolendreset`
+  file. It clears the stuck `drawingTool`/`blockedTool`/`ready` state and cancels the toolbar only
+  when no finger is down (`NoFingersActive()`), so a live drag is never cut short and no map command
+  is dispatched (the UI barrier is preserved). Counter-example reasoning is in the method's XML doc.
 
 ## 1.30.2 change summary
 
