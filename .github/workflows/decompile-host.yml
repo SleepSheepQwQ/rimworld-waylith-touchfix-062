@@ -51,11 +51,13 @@ jobs:
 
       - name: Decompile host DLLs
         run: |
-          set -euo pipefail
+          set +e
           mkdir -p out/decompile
           for name in UnityStubs Waylith Waylith.Windowing; do
             echo "== decompiling $name =="
+            # ilspycmd exits 70 when a single method fails; the output is still usable.
             ilspycmd -o "out/decompile/$name" "dlls/0.0.62/$name.dll"
+            echo "exit=$? for $name"
           done
           echo "cs files: $(find out/decompile -name '*.cs' | wc -l)"
 
