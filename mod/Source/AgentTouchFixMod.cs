@@ -356,6 +356,7 @@ namespace AgentTouchFix
         static Bootstrap()
         {
             int ok = 0, skipped = 0, failed = 0;
+            System.Collections.Generic.List<string> failedLabels = new System.Collections.Generic.List<string>();
 
             // v5: decides silence vs. diagnostics exactly once, before anything can log.
             Refl.ReadDiagFlag();
@@ -508,6 +509,13 @@ namespace AgentTouchFix
             // and ToolPatches.Tap_Prefix now also takes over a building double tap.
 
             string summary = "patch summary: ok=" + ok + " skipped=" + skipped + " failed=" + failed;
+            if (failedLabels.Count > 0)
+            {
+                // Name the failing patch(es) so the in-game dialog names the culprit without a log
+                // file. ErrOnce still fires only once per process; the per-label detail stays in the
+                // file log (Add already writes "patch FAILED <label>: <ex>").
+                summary += " [" + string.Join(", ", failedLabels) + "]";
+            }
             // v5: silent by default. Only a real patch failure reaches the in-game dialog, and only
             // once per process; everything else lives in agenttouchfix.log.
             if (failed > 0) Refl.ErrOnce(summary);
@@ -655,6 +663,7 @@ namespace AgentTouchFix
             catch (Exception e)
             {
                 Refl.Err("patch FAILED " + label + ": " + e);
+                failedLabels.Add(label);
                 failed++;
             }
         }

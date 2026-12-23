@@ -84,11 +84,16 @@ namespace AgentTouchFix
         /// <summary>
         /// Prefix on PortUI.LegacyMobileControls.TouchEdgeScroll. PortUI's TouchEdgeScroll is
         /// itself a Harmony prefix on Prefs.EdgeScreenScroll getter that unconditionally sets
-        /// __result = false when touch mode is on. By returning false from this prefix, we
+        /// the ref bool to false when touch mode is on. By returning false from this prefix, we
         /// skip PortUI's forced-false, letting the original Prefs.EdgeScreenScroll getter return
         /// the user's stored value. The setting becomes toggleable again.
+        ///
+        /// NB: the parameter MUST NOT be named __result. TouchEdgeScroll returns void, so Harmony
+        /// treats a prefix parameter literally named __result as the "result" of a value-returning
+        /// method and throws "A void operation has no result" at patch time (Harmony 2.x). A plain
+        /// ref parameter named `result` binds normally and the prefix still returns bool to skip.
         /// </summary>
-        internal static bool TouchEdgeScroll_Prefix(ref bool __result)
+        internal static bool TouchEdgeScroll_Prefix(ref bool result)
         {
             return false;
         }
