@@ -46,18 +46,26 @@ jobs:
         if: steps.dlls.outputs.cache-hit != 'true'
         run: bash ci/fetch-dlls.sh v0.0.62 dlls/0.0.62
 
+      - name: Ensure Waylith.Windowing.dll
+        run: |
+          set -euo pipefail
+          if [ ! -s dlls/0.0.62/Waylith.Windowing.dll ]; then
+            curl -fsSL --retry 3 -o dlls/0.0.62/Waylith.Windowing.dll               https://github.com/SleepSheepQwQ/rimworld-waylith-dlls/releases/download/v0.0.62/Waylith.Windowing.dll
+          fi
+          ls -l dlls/0.0.62/Waylith.Windowing.dll
+
       - name: Install ilspycmd
         run: dotnet tool install --global ilspycmd --version ${{ env.ILSPY_VERSION }}
 
       - name: Decompile host DLLs
         run: |
-          set -euo pipefail
+          set +e
           mkdir -p out/decompile
           for name in UnityStubs Waylith Waylith.Windowing; do
             echo "== decompiling $name =="
-            # Tolerate per-method decompile errors (exit 70) so one bad method
-            # does not abort the whole host-input extraction.
-            ilspycmd -o "out/decompile/$name" "dlls/0.0.62/$name.dll" || echo "WARN: $name decompile reported errors (continuing)"
+            # ilspycmd exits 70 when a single method fails; the output is still usable.
+            ilspycmd -o "out/decompile/$name" "dlls/0.0.62/$name.dll"
+            echo "exit=$? for $name"
           done
           echo "cs files: $(find out/decompile -name '*.cs' | wc -l)"
 
@@ -92,6 +100,13 @@ jobs:
             git commit -m "docs(host): decompile input stubs and waylith input (v0.0.62)"
             git push origin release/062
           fi
+
+      - name: Upload decompiled sources
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-decompile-src
+          path: out/decompile
+          if-no-files-found: error
 
       - name: Upload decompiled docs
         uses: actions/upload-artifact@v4
