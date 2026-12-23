@@ -55,7 +55,9 @@ jobs:
           mkdir -p out/decompile
           for name in UnityStubs Waylith Waylith.Windowing; do
             echo "== decompiling $name =="
-            ilspycmd -o "out/decompile/$name" "dlls/0.0.62/$name.dll"
+            # Tolerate per-method decompile errors (exit 70) so one bad method
+            # does not abort the whole host-input extraction.
+            ilspycmd -o "out/decompile/$name" "dlls/0.0.62/$name.dll" || echo "WARN: $name decompile reported errors (continuing)"
           done
           echo "cs files: $(find out/decompile -name '*.cs' | wc -l)"
 
