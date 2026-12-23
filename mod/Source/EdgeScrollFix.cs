@@ -8,14 +8,18 @@ namespace AgentTouchFix
 {
     /// <summary>
     /// Waylith 0.0.62 touch regression fix:
-    ///   EdgeScreenScroll forced false — PortUI's TouchEdgeScroll prefix unconditionally sets
-    ///   the getter to false in touch mode, making the setting untoggleable.
-    ///
-    /// Fix 1 (pickerBounds staleness) was removed: native resets pickerBounds every repaint frame.
-    /// Fix 2 (nativeTarget stale IsTargeting) is kept: nativeTarget is only recomputed in
+    ///   Fix 2 (nativeTarget stale IsTargeting) is kept: nativeTarget is only recomputed in
     /// MobileTouchInput.Process (PortUI.decompiled.cs:14641), but Enqueue is called by the gesture
     /// engine outside Process, so on the frame targeting exits it reads a stale value and drops
     /// Begin/Move/End touches. See docs/CLEANUP-062.md.
+    ///
+    /// Fix 1 (pickerBounds staleness) and Fix 3 (EdgeScreenScroll forced false) were removed:
+    /// native resets pickerBounds every repaint frame, and PortUI's own Harmony prefix on
+    /// Prefs.EdgeScreenScroll (LegacyMobileControls.TouchEdgeScroll, LegacyMobileControls.cs:406-411)
+    /// already forces the getter false in touch mode. That native prefix is installed via the
+    /// UiInstallStages "controls" stage and is NOT gated by Bootstrap.External, so it stays active
+    /// while this mod is loaded; our secondary prefix could never bind (by-name binding on a void
+    /// single-ref method) and would only break the native semantics. Deleted — native covers it.
     /// </summary>
     internal static class EdgeScrollFix
     {
@@ -77,25 +81,5 @@ namespace AgentTouchFix
             catch { return false; }
         }
 
-        // -----------------------------------------------------------------------
-        // Fix 3: EdgeScreenScroll forced false
-        // -----------------------------------------------------------------------
-
-        /// <summary>
-        /// Prefix on PortUI.LegacyMobileControls.TouchEdgeScroll. PortUI's TouchEdgeScroll is
-        /// itself a Harmony prefix on Prefs.EdgeScreenScroll getter that unconditionally sets
-        /// the ref bool to false when touch mode is on. By returning false from this prefix, we
-        /// skip PortUI's forced-false, letting the original Prefs.EdgeScreenScroll getter return
-        /// the user's stored value. The setting becomes toggleable again.
-        ///
-        /// NB: the parameter MUST NOT be named __result. TouchEdgeScroll returns void, so Harmony
-        /// treats a prefix parameter literally named __result as the "result" of a value-returning
-        /// method and throws "A void operation has no result" at patch time (Harmony 2.x). A plain
-        /// ref parameter named `result` binds normally and the prefix still returns bool to skip.
-        /// </summary>
-        internal static bool TouchEdgeScroll_Prefix(ref bool result)
-        {
-            return false;
-        }
     }
 }

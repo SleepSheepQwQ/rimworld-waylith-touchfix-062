@@ -351,6 +351,9 @@ namespace AgentTouchFix
     internal static class Bootstrap
     {
         internal const string HarmonyId = "sleepsheep.waylith.wtio";
+        // Printed in the bootstrap log line (About.xml modVersion). AssemblyVersion is frozen
+        // at 1.28.0.0, so reading it would misreport the mod version.
+        internal const string ModVersion = "1.30.5";
         internal static readonly HarmonyLib.Harmony H = new HarmonyLib.Harmony(HarmonyId);
 
         // Failed-patch labels surfaced in the bootstrap summary (in-game dialog names the culprit).
@@ -379,7 +382,7 @@ namespace AgentTouchFix
             TouchSignals.Resolve();
             TouchUiPatches.ResetRuntime();
 
-            Refl.Info("WTIO Unified Touch Fix " + (typeof(Bootstrap).Assembly.GetName().Version) + " bootstrapping (harmony " + H.Id + ")");
+            Refl.Info("WTIO Unified Touch Fix " + ModVersion + " bootstrapping (harmony " + H.Id + ")");
 
             Add("RimWorld.Selector.HandleMapClicks", () => Refl.M(Refl.TPrefer("Assembly-CSharp", "RimWorld.Selector"), "HandleMapClicks"),
                 MI(typeof(ToolPatches), "HandleMapClicks_Prefix"), null, -1, ref ok, ref skipped, ref failed);
@@ -444,8 +447,11 @@ namespace AgentTouchFix
                 -1, ref ok, ref skipped, ref failed,
                 MI(typeof(TouchUiPatches), "MobileTouchProcess_Transpiler"));
 
-            // Waylith 0.0.62: EdgeScreenScroll forced-false fix (Fix 3) kept; Fix 1 removed;
-            // Fix 2 (nativeTarget stale IsTargeting) kept — see EdgeScrollFix.
+            // Waylith 0.0.62: Fix 1 removed (native resets pickerBounds); Fix 2 (nativeTarget
+            // stale IsTargeting) kept; Fix 3 (EdgeScreenScroll forced false) removed — PortUI's own
+            // Harmony prefix on Prefs.EdgeScreenScroll (LegacyMobileControls.TouchEdgeScroll) is
+            // active via UiInstallStages and not External-gated, so it already forces false; our
+            // prefix could never bind. See EdgeScrollFix / docs/CLEANUP-062.md.
 
             Add("PortUI.MobileTouchInput.Enqueue",
                 () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Enqueue"),
@@ -454,10 +460,6 @@ namespace AgentTouchFix
             Add("PortUI.MobileTouchInput.Enqueue",
                 () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Enqueue"),
                 MI(typeof(ColdStartGestureGuard), "Enqueue_Prefix"), null, -1, ref ok, ref skipped, ref failed);
-
-            Add("PortUI.LegacyMobileControls.TouchEdgeScroll",
-                () => Refl.M(Refl.TPrefer("PortUI", "PortUI.LegacyMobileControls"), "TouchEdgeScroll"),
-                MI(typeof(EdgeScrollFix), "TouchEdgeScroll_Prefix"), null, -1, ref ok, ref skipped, ref failed);
 
             // Waylith 0.0.62 cold-start / stuck-gesture guard (ColdStartGestureGuard).
             Add("Ports1de.TouchGestureEngine.Advance",

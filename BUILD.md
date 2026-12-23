@@ -10,7 +10,7 @@ Current build and verification record for the Waylith Android port (target 0.0.6
 | packageId | `sleepsheep.waylith.wtio` |
 | Project | `mod/AgentTouchFix.csproj` (legacy project filename) |
 | Assembly | `WTIOUnifiedTouchFix.dll` |
-| Version | `1.30.4` |
+| Version | `1.30.5` |
 | Target | RimWorld 1.7 / Waylith Android `0.0.62` (`com.ports1de.waylith`) |
 | License | MIT |
 
@@ -35,6 +35,34 @@ WTIOUnifiedTouchFix/Languages/{English,ChineseSimplified,Russian}/Keyed/WTIO_Uni
 ```
 
 The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/game assemblies staged into the mod.
+
+## 1.30.5 change summary
+
+- Removed `EdgeScrollFix.TouchEdgeScroll_Prefix` (Fix 3): the native PortUI Harmony prefix on
+  `Prefs.EdgeScreenScroll` (`LegacyMobileControls.TouchEdgeScroll`, LegacyMobileControls.cs:406-411)
+  already forces the getter false in touch mode, installed via the `UiInstallStages` "controls"
+  stage and NOT gated by `Bootstrap.External`, so it stays active while this mod is loaded. Our
+  secondary prefix could never bind (by-name binding on a `void` single-ref method) and would only
+  break the native semantics. Deleted — native covers it. See docs/CLEANUP-062.md.
+- Fix B (device symptom): a `ToolEnd` that lands in the UI strip is swallowed by the
+  `blockedTool` branch of `MobileTouchInput.Process`, which clears `blockedTool` and continues
+  without ever resetting `drawingTool`; the routing layer then keeps synthesising a held left
+  button and `Selector.dragBox` recomputes from its fixed anchor every frame, spreading upward.
+  Added `ColdStartGestureGuard.ResetStuckToolOnRelease()` (Postfix on `MobileTouchInput.Process`),
+  gated by the new `WTIO_Settings_ToolEndReset` switch (default on) / `agenttouchfix.toolendreset`
+  file. It clears the stuck `drawingTool`/`blockedTool`/`ready` state and cancels the toolbar only
+  when no finger is down (`NoFingersActive()`), so a live drag is never cut short and no map command
+  is dispatched (the UI barrier is preserved). Counter-example reasoning is in the method's XML doc.
+- Fix B2 (phantom pinch): `Ports1de.TouchGestureEngine.state` gets stuck in `Two`/`Resume` when a
+  synthetic bottom-down has no paired up (`SecondDown` sets `Two` + `twoAt`; only `SecondUp`
+  resets, and `Advance` has no timeout for `Two`/`Resume`), so a single finger is treated as the
+  second finger (vertical = zoom) and the no-finger watchdog is blocked because `touchCount` never
+  reaches 0. Added `ColdStartGestureGuard.ResetStuckTwoFinger()` (Postfix on `TouchGestureEngine.Advance`),
+  gated by the new `WTIO_Settings_TwoFingerReset` switch (default on) / `agenttouchfix.twofingerreset`
+  file. It forces the engine back to `Idle` and clears the `two*` fields only when the engine is in
+  `Two`/`Resume` AND both `time-twoAt` and `time-lastMove` exceed the threshold (1500 ms), so a live
+  moving pinch is never cut. Accepted tradeoff (noted in the method's XML doc): a genuine two-finger
+  hold longer than the threshold is reset.
 
 ## 1.30.4 change summary
 
