@@ -365,7 +365,7 @@ namespace AgentTouchFix
         internal const string HarmonyId = "sleepsheep.waylith.wtio";
         // Printed in the bootstrap log line (About.xml modVersion). AssemblyVersion is frozen
         // at 1.28.0.0, so reading it would misreport the mod version.
-        internal const string ModVersion = "1.31.0";
+        internal const string ModVersion = "1.31.1";
         internal static readonly HarmonyLib.Harmony H = new HarmonyLib.Harmony(HarmonyId);
 
         // Failed-patch labels surfaced in the bootstrap summary (in-game dialog names the culprit).
@@ -511,12 +511,13 @@ namespace AgentTouchFix
                 () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Process"),
                 null, MI(typeof(TracePatch), "Process_Postfix"), -1, ref ok, ref skipped, ref failed);
 
-            // 1.31.0: single-point root fix for the Waylith input bridge. OnButton guards every
-            // release behind IsGamePointer, so once the primary pointer switches the old pointer's
-            // release is dropped and InputState.buttonDown[] stays true. BridgeReleasePatch only
-            // intercepts the non-game-pointer release and feeds it straight into
-            // InputState.OnMouseButton. Reflection-only, fail soft.
-            BridgeReleasePatch.Install(ref ok, ref skipped, ref failed);
+            // 1.31.1: single-point root fix for RimWorld's own input bridge
+            // (WindowInputBridge.OnButton). OnButton guards every release behind IsGamePointer,
+            // so once the primary pointer switches the old pointer's release is dropped and
+            // GetMouseButton(0) stays true. WindowBridgeReleasePatch only intercepts the
+            // non-game-pointer release and feeds it straight into InputSystem.QueueMouseButton.
+            // Reflection-only, fail soft.
+            WindowBridgeReleasePatch.Install(ref ok, ref skipped, ref failed);
 
             // v9: NO AndroidMemoryAndGcGovernor patch of any kind. v7 skipped the second of the two
             // texture releases a pressure event produced and v8 answered TRIM_MEMORY_UI_HIDDEN(20)
