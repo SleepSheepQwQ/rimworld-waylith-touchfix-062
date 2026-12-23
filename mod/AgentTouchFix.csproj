@@ -7,7 +7,7 @@
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
-    <Version>1.30.8</Version>
+    <Version>1.30.9</Version>
     <!-- diagnostic build identifier: shown in the bootstrap log line, never in AssemblyVersion -->
     <InformationalVersion>1.28.0-waylith-0.0.62</InformationalVersion>
     <AssemblyVersion>1.28.0.0</AssemblyVersion>
