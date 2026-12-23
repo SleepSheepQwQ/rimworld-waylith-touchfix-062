@@ -17,20 +17,13 @@ def read(path):
         return None
 
 
-def find_file(decompiled, needle):
-    for path in glob.glob(os.path.join(decompiled, "**", "*.cs"), recursive=True):
+def find_file(decompiled, needle, dll):
+    """Search only the decompiled output for a given DLL (subdir)."""
+    for path in glob.glob(os.path.join(decompiled, dll, "*.cs")):
         text = read(path)
         if text and needle in text:
             return path, text
     return None, None
-
-
-TYPE_START = re.compile(
-    r"^\s*(?:public|internal|private|protected|static|\s)*"
-    r"(?:sealed\s+|abstract\s+|partial\s+|ref\s+|unsafe\s+)*"
-    r"(class|struct|interface|enum)\s+([A-Za-z_][A-Za-z0-9_.]*)",
-    re.MULTILINE,
-)
 
 
 def member_block(text, start_line):
@@ -50,29 +43,42 @@ def member_block(text, start_line):
     return "\n".join(out).strip()
 
 
-def extract_member(decompiled, needle, kind):
-    """kind: 'type' or 'method'."""
-    path, text = find_file(decompiled, needle)
-    if not path:
-        return None, f"_NOT FOUND (`{needle}` in {decompiled})"
-    lines = text.splitlines()
-    if kind == "type":
-        pat = re.compile(
-            r"^\s*(?:public|internal|private|protected|static|\s)*"
-            r"(?:sealed\s+|abstract\s+|partial\s+|ref\s+|unsafe\s+)*"
-            r"(class|struct|interface|enum)\s+" + re.escape(needle.split(".")[-1]) + r"\b"
-        )
-    else:
-        pat = re.compile(r"^\s*(?:public|private|protected|internal|static|\s)*\b[\w<>\[\],.\s]*\b" + re.escape(needle) + r"\s*\(")
-    for idx, line in enumerate(lines):
-        if pat.search(line):
-            block = member_block(text, idx)
-            return block, f"`{os.path.relpath(path)}`"
-    return None, f"signature not found for `{needle}` in `{os.path.relpath(path)}`"
+TYPE_START = re.compile(
+    r"^\s*(?:public|internal|private|protected|static|\s)*"
+    r"(?:sealed\s+|abstract\s+|partial\s+|ref\s+|unsafe\s+)*"
+    r"(class|struct|interface|enum)\s+([A-Za-z_][A-Za-z0-9_.]*)",
+    re.MULTILINE,
+)
 
 
-def section(decompiled, needle, kind, heading, dll_hint):
-    block, src = extract_member(decompiled, needle, kind)
+def extract_member(decompiled, needle, kind, dlls):
+    """kind: 'type' or 'method'. Search across the given DLL subdirs."""
+    for dll in dlls:
+        path, text = find_file(decompiled, needle, dll)
+        if not path:
+            continue
+        lines = text.splitlines()
+        if kind == "type":
+            pat = re.compile(
+                r"^\s*(?:public|internal|private|protected|static|\s)*"
+                r"(?:sealed\s+|abstract\s+|partial\s+|ref\s+|unsafe\s+)*"
+                r"(class|struct|interface|enum)\s+" + re.escape(needle.split(".")[-1]) + r"\b"
+            )
+        else:
+            pat = re.compile(
+                r"^\s*(?:public|private|protected|internal|static|\s)*"
+                r"[\w<>\[\],.\s]*\b" + re.escape(needle) + r"\s*\("
+            )
+        for idx, line in enumerate(lines):
+            if pat.search(line):
+                block = member_block(text, idx)
+                if block:
+                    return block, f"`{os.path.relpath(path)}`", dll
+    return None, f"_NOT FOUND (`{needle}` in {dlls})", None
+
+
+def section(decompiled, needle, kind, heading, dlls, dll_hint):
+    block, src, dll = extract_member(decompiled, needle, kind, dlls)
     if block is None:
         return f"### {heading}\n\n{src}\n"
     return f"### {heading}\n\nFrom `{dll_hint}` ({src})\n\n```csharp\n{block}\n```\n"
@@ -86,18 +92,18 @@ def main():
     os.makedirs(outdir, exist_ok=True)
 
     stubs = "\n".join(
-        section(decompiled, t, "type", h, "UnityStubs.dll")
+        section(decompiled, t, "type", h, ["UnityStubs"], "UnityStubs.dll")
         for t, h in [("Input", "UnityEngine.Input (UnityStubs.dll)")]
     )
 
-    def waylith(needle, kind, heading, dll_hint):
-        return section(decompiled, needle, kind, heading, dll_hint)
+    def waylith(needle, kind, heading, dlls, dll_hint):
+        return section(decompiled, needle, kind, heading, dlls, dll_hint)
 
     waylith_doc = "\n".join([
-        waylith("InputState", "type", "Waylith.InputState", "Waylith.dll"),
-        waylith("IsGamePointer", "method", "Waylith.IsGamePointer", "Waylith.dll / Waylith.Windowing.dll"),
-        waylith("OnButton", "method", "Waylith.OnButton", "Waylith.dll / Waylith.Windowing.dll"),
-        waylith("PointerEvent", "type", "Waylith.Windowing.PointerEvent", "Waylith.Windowing.dll"),
+        waylith("InputState", "type", "Waylith.InputState", ["Waylith"], "Waylith.dll"),
+        waylith("IsGamePointer", "method", "Waylith.IsGamePointer", ["Waylith", "Waylith.Windowing"], "Waylith.dll / Waylith.Windowing.dll"),
+        waylith("OnButton", "method", "Waylith.OnButton", ["Waylith", "Waylith.Windowing"], "Waylith.dll / Waylith.Windowing.dll"),
+        waylith("PointerEvent", "type", "Waylith.Windowing.PointerEvent", ["Waylith.Windowing"], "Waylith.Windowing.dll"),
     ])
 
     with open(os.path.join(outdir, "input-stubs.md"), "w", encoding="utf-8") as fh:
