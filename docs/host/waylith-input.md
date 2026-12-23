@@ -378,5 +378,5 @@ OnButton(window, in e, pressed: true);
 
 ### Waylith.Windowing.PointerEvent
 
-signature not found for `PointerEvent` in `out/decompile/Waylith/Waylith.decompiled.cs`
+_NOT FOUND (`PointerEvent` in ['Waylith.Windowing'])
 
