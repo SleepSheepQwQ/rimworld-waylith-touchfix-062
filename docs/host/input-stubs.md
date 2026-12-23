@@ -4,7 +4,7 @@ Decompiled from `dlls/0.0.62/UnityStubs.dll` via ilspycmd.
 
 ### UnityEngine.Input (UnityStubs.dll)
 
-Found `Input` but could not isolate its block in `out/decompile/Waylith/Waylith.decompiled.cs`.
+signature not found for `Input` in `out/decompile/Waylith/Waylith.decompiled.cs`
 
 
 ## RwHost / MainActivity presence (strings over dlls/0.0.62)
