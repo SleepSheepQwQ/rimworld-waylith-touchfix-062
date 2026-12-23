@@ -353,10 +353,13 @@ namespace AgentTouchFix
         internal const string HarmonyId = "sleepsheep.waylith.wtio";
         internal static readonly HarmonyLib.Harmony H = new HarmonyLib.Harmony(HarmonyId);
 
+        // Failed-patch labels surfaced in the bootstrap summary (in-game dialog names the culprit).
+        internal static readonly System.Collections.Generic.List<string> failedLabels =
+            new System.Collections.Generic.List<string>();
+
         static Bootstrap()
         {
             int ok = 0, skipped = 0, failed = 0;
-            System.Collections.Generic.List<string> failedLabels = new System.Collections.Generic.List<string>();
 
             // v5: decides silence vs. diagnostics exactly once, before anything can log.
             Refl.ReadDiagFlag();
