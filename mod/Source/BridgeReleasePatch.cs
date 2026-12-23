@@ -39,6 +39,7 @@ namespace AgentTouchFix
         private static Type _bridge;          // the input-bridge type carrying OnButton
         private static Type _inputState;      // InputState (OnMouseButton / MousePosition)
         private static Type _mouseButton;     // MouseButton enum
+        private static MethodInfo _onButton;       // Waylith input bridge OnButton(window, in PointerEvent, bool)
         private static MethodInfo _onMouseButton;
         private static PropertyInfo _mousePosition;
         private static MethodInfo _toMouseButton;   // WindowingInputMap.ToMouseButton
