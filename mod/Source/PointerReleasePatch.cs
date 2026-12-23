@@ -106,13 +106,13 @@ namespace AgentTouchFix
 
                 Type windowType = pressed.GetParameters()[0].ParameterType;
 
-                Add("Waylith.OnPointerPressed (pointerrelease)",
+                AgentTouchFixMod.Add("Waylith.OnPointerPressed (pointerrelease)",
                     () => Refl.M(_handler, "OnPointerPressed"),
                     Closed("PressedPrefix", windowType, _pointerEvent), null, -1, ref ok, ref skipped, ref failed);
-                Add("Waylith.OnPointerReleased (pointerrelease)",
+                AgentTouchFixMod.Add("Waylith.OnPointerReleased (pointerrelease)",
                     () => Refl.M(_handler, "OnPointerReleased"),
                     null, Closed("ReleasedPostfix", windowType, _pointerEvent), -1, ref ok, ref skipped, ref failed);
-                Add("Waylith.OnPointerCanceled (pointerrelease)",
+                AgentTouchFixMod.Add("Waylith.OnPointerCanceled (pointerrelease)",
                     () => Refl.M(_handler, "OnPointerCanceled"),
                     null, Closed("CanceledPostfix", windowType, _pointerEvent), -1, ref ok, ref skipped, ref failed);
 
