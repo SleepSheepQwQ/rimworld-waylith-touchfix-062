@@ -1,0 +1,99 @@
+name: decompile-host
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: decompile-host-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  decompile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ILSPY_VERSION: '11.2.0.10050'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: release/062
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore ilspycmd cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.dotnet/tools
+          key: wtio-ilspy-${{ env.ILSPY_VERSION }}
+          restore-keys: wtio-ilspy-
+
+      - name: Restore DLLs 0.0.62
+        id: dlls
+        uses: actions/cache@v4
+        with:
+          path: dlls/0.0.62
+          key: wtio-dlls-v0.0.62
+          restore-keys: wtio-dlls-v0.0.62-
+
+      - name: Fetch DLLs 0.0.62
+        if: steps.dlls.outputs.cache-hit != 'true'
+        run: bash ci/fetch-dlls.sh v0.0.62 dlls/0.0.62
+
+      - name: Install ilspycmd
+        run: dotnet tool install --global ilspycmd --version ${{ env.ILSPY_VERSION }}
+
+      - name: Decompile host DLLs
+        run: |
+          set -euo pipefail
+          mkdir -p out/decompile
+          for name in UnityStubs Waylith Waylith.Windowing; do
+            echo "== decompiling $name =="
+            ilspycmd -o "out/decompile/$name" "dlls/0.0.62/$name.dll"
+          done
+          echo "cs files: $(find out/decompile -name '*.cs' | wc -l)"
+
+      - name: Extract host docs
+        run: python3 ci/extract_host_docs.py out/decompile docs/host
+
+      - name: strings check RwHost / MainActivity
+        run: |
+          set -euo pipefail
+          {
+            echo
+            echo "## RwHost / MainActivity presence (strings over dlls/0.0.62)"
+            echo
+            echo '| DLL | RwHost | MainActivity |'
+            echo '|---|---|---|'
+            for f in dlls/0.0.62/*.dll; do
+              rw=$(strings "$f" | grep -c 'RwHost' || true)
+              ma=$(strings "$f" | grep -c 'MainActivity' || true)
+              echo "| $(basename "$f") | $rw | $ma |"
+            done
+          } >> docs/host/input-stubs.md
+
+      - name: Commit docs to release/062
+        run: |
+          set -euo pipefail
+          git config user.name "codex-decompile"
+          git config user.email "codex-decompile@users.noreply.github.com"
+          git add docs/host/input-stubs.md docs/host/waylith-input.md
+          if git diff --cached --quiet; then
+            echo "no doc changes to commit"
+          else
+            git commit -m "docs(host): decompile input stubs and waylith input (v0.0.62)"
+            git push origin release/062
+          fi
+
+      - name: Upload decompiled docs
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-decompile-docs
+          path: docs/host/*.md
+          if-no-files-found: error
