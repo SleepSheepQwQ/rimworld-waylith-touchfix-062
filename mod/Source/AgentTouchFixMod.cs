@@ -218,6 +218,18 @@ namespace AgentTouchFix
             Sink("ERROR", m);
         }
 
+        /// <summary>File-only trace sink for the 1.30.8 diagnostic trace. Bypasses the general
+        /// logging switch (trace is its own opt-in diagnostic); still rotates and fails soft.</summary>
+        internal static void Trace(string m)
+        {
+            lock (_lock)
+            {
+                string line = DateTime.Now.ToString("HH:mm:ss.fff") + " TRACE " + m;
+                PrimaryLog.Write(line);
+                MirrorLog.Write(line);
+            }
+        }
+
         /// <summary>
         /// Bootstrap-only: a genuine patch failure still gets exactly one Verse.Log.Error (so the
         /// user knows the mod did not load) and every later call is file only.
@@ -353,7 +365,7 @@ namespace AgentTouchFix
         internal const string HarmonyId = "sleepsheep.waylith.wtio";
         // Printed in the bootstrap log line (About.xml modVersion). AssemblyVersion is frozen
         // at 1.28.0.0, so reading it would misreport the mod version.
-        internal const string ModVersion = "1.30.7";
+        internal const string ModVersion = "1.30.8";
         internal static readonly HarmonyLib.Harmony H = new HarmonyLib.Harmony(HarmonyId);
 
         // Failed-patch labels surfaced in the bootstrap summary (in-game dialog names the culprit).
@@ -491,6 +503,20 @@ namespace AgentTouchFix
             Add("PortUI.MobileTouchInput.Process",
                 () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Process"),
                 null, MI(typeof(ColdStartGestureGuard), "Process_Postfix"), -1, ref ok, ref skipped, ref failed);
+
+            // 1.30.8: diagnostic trace (TracePatch) - reflection-only, fail-soft, default on,
+            // agenttouchfix.trace.off to disable. Counts signals from Enqueue, traces per frame.
+            Add("PortUI.MobileTouchInput.Enqueue (trace)",
+                () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Enqueue"),
+                MI(typeof(TracePatch), "Enqueue_Prefix"), null, -1, ref ok, ref skipped, ref failed);
+
+            Add("Ports1de.TouchGestureEngine.Advance (trace)",
+                () => Refl.M(Refl.TPrefer("PortUI", "Ports1de.TouchGestureEngine"), "Advance"),
+                null, MI(typeof(TracePatch), "Advance_Postfix"), -1, ref ok, ref skipped, ref failed);
+
+            Add("PortUI.MobileTouchInput.Process (trace)",
+                () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Process"),
+                null, MI(typeof(TracePatch), "Process_Postfix"), -1, ref ok, ref skipped, ref failed);
 
             // v9: NO AndroidMemoryAndGcGovernor patch of any kind. v7 skipped the second of the two
             // texture releases a pressure event produced and v8 answered TRIM_MEMORY_UI_HIDDEN(20)

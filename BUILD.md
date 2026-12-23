@@ -10,7 +10,7 @@ Current build and verification record for the Waylith Android port (target 0.0.6
 | packageId | `sleepsheep.waylith.wtio` |
 | Project | `mod/AgentTouchFix.csproj` (legacy project filename) |
 | Assembly | `WTIOUnifiedTouchFix.dll` |
-| Version | `1.30.6` |
+| Version | `1.30.8` |
 | Target | RimWorld 1.7 / Waylith Android `0.0.62` (`com.ports1de.waylith`) |
 | License | MIT |
 
@@ -35,6 +35,23 @@ WTIOUnifiedTouchFix/Languages/{English,ChineseSimplified,Russian}/Keyed/WTIO_Uni
 ```
 
 The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/game assemblies staged into the mod.
+
+## 1.30.8 change summary
+
+- Diagnostic trace (`TracePatch.cs`, default on, `agenttouchfix.trace.off` to disable): a
+  reflection-only, fail-soft per-frame logger that answers "which layer is stuck" in one line.
+  Hangs on the same targets as the guard (`MobileTouchInput.Process` postfix,
+  `TouchGestureEngine.Advance` postfix) and counts signals from `MobileTouchInput.Enqueue`.
+  Emits `WTIO trace:` lines on a state change, a `draw`/`drag` change, every 120 frames, or on a
+  `GetMouseButtonDown(0)` edge (max 3/s), capped at 400 lines (`WTIO trace: capped`).
+  UnityEngine.Input is resolved at runtime (`Type.GetType("UnityEngine.Input, UnityEngine")`
+  then an assembly scan) so there is still no compile-time UnityEngine reference.
+  Fields: `state ptr mb mbDown mbEdge mouse draw block drag dragStart tool win sig uin uilm`.
+- `uin` = UnityEngine.Input assembly full name; `uilm` = whether `GetMouseButton(int)` has an IL
+  method body (`yes` = managed, Harmony-patchable; `no` = native icall, C# cannot fix).
+  `mbEdge` = per-second count of `GetMouseButtonDown(0)==true` (30/60 per second means the host
+  re-injects a down every frame). `dragStart` = `Selector.dragBox.start` (constant = pointer
+  drift; changing every frame = host re-anchors).
 
 ## 1.30.6 change summary
 
