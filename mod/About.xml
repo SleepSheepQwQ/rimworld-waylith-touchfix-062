@@ -3,7 +3,7 @@
   <name>WTIO Unified Touch Fix</name>
   <author>SleepSheepQwQ (original AgentTouchFix; WTIO adaptation)</author>
   <packageId>sleepsheep.waylith.wtio</packageId>
-  <modVersion>1.30.5</modVersion>
+  <modVersion>1.30.6</modVersion>
   <supportedVersions>
     <li>1.7</li>
   </supportedVersions>

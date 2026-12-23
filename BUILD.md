@@ -10,7 +10,7 @@ Current build and verification record for the Waylith Android port (target 0.0.6
 | packageId | `sleepsheep.waylith.wtio` |
 | Project | `mod/AgentTouchFix.csproj` (legacy project filename) |
 | Assembly | `WTIOUnifiedTouchFix.dll` |
-| Version | `1.30.5` |
+| Version | `1.30.6` |
 | Target | RimWorld 1.7 / Waylith Android `0.0.62` (`com.ports1de.waylith`) |
 | License | MIT |
 
@@ -35,6 +35,23 @@ WTIOUnifiedTouchFix/Languages/{English,ChineseSimplified,Russian}/Keyed/WTIO_Uni
 ```
 
 The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/game assemblies staged into the mod.
+
+## 1.30.6 change summary
+
+- Fix 1 (tool end swallowed by the blocked branch): `ColdStartGestureGuard` now records a
+  `ToolEnd`/`ToolCancel` in `Enqueue_Prefix` and, in `Process_Postfix`, forces the finish the
+  `blockedTool` branch of `MobileTouchInput.Process` swallowed - `EndOrCancelToolbar()`
+  (`End()` while the toolbar tool is still Active, else `Cancel()`), `drawingTool=false`,
+  `blockedTool=false` and `ClearDragBox()`. Gated by the existing `WTIO_Settings_ToolEndReset`
+  switch (default on); first trigger logs `WTIO reset: tool end forced (blocked swallow)`.
+- Fix 2 (two-finger double timeout架空ed by `lastMove`): `ResetStuckTwoFinger` gains a
+  frame-count trigger - `Advance_Postfix` counts consecutive `Two`/`Resume` frames into `_twoFrames`
+  (a `SecondUp` leaves that state and resets it); `_twoFrames >= 120` forces `Idle` (also clearing
+  `twoAt`/`lastMove`/`twoX`/`twoY`/`twoPan`/`twoMoved`). The existing time gate is kept, the two
+  triggers are OR-ed.
+- Fix 3 (drag box only cleared on map switch): `ClearDragBox()` is now also called from
+  `WatchdogToolState` and `ResetStuckToolOnRelease`, so a stuck `Selector.dragBox.active` is cleared
+  on every reset path, not just on a new `MapInterface`.
 
 ## 1.30.5 change summary
 

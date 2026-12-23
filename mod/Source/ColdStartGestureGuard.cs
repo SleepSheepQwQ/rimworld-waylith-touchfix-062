@@ -17,7 +17,7 @@ namespace AgentTouchFix
     /// selection rectangle recomputes from the fixed anchor every frame and "spreads" with the
     /// pointer.
     ///
-    /// Three cooperating pieces, all reflection-only (no PortUI/RwHost/UnityEngine compile-time
+    /// Four cooperating pieces, all reflection-only (no PortUI/RwHost/UnityEngine compile-time
     /// dependency), all fail soft:
     ///   1. Watchdog (default on) - both Postfixes only act when no finger is down
     ///      (UnityEngine.Input.touchCount==0, read via reflection; fail-open if unresolvable).
@@ -33,6 +33,12 @@ namespace AgentTouchFix
     ///      (twoAt&lt;=0). The managed layer does not currently consume scale for zoom (see
     ///      pinch-evidence.md), so this guard is installed only when the switch is on and is a
     ///      verified no-op on today's build until device confirmation.
+    ///   4. ToolEnd force-finish (default on, independent switch) - a Postfix on
+    ///      MobileTouchInput.Process that, the moment a ToolEnd/ToolCancel is observed (recorded
+    ///      by the Enqueue prefix), forces the finish the blockedTool branch swallowed: ends or
+    ///      cancels the toolbar, clears drawingTool/blockedTool and Selector.dragBox. The
+    ///      Two/Resume stuck-state reset also gains a frame-count trigger (TwoFingerStuckFrames)
+    ///      because TouchGestureEngine.Move refreshes lastMove every frame and架空s the time gate.
     ///
     /// Switch: Mod setting "guard" (default on, merges watchdog+coldstart) and "pinch" (default
     /// off). The file agenttouchfix.guard forces the master guard on. Turning the master switch
@@ -57,6 +63,14 @@ namespace AgentTouchFix
         private static bool _guardResolved;
         private static object _lastMapInterface;
         private static long _toolSinceMs = -100000L;
+        private static bool _toolEndSeen;          // a ToolEnd/ToolCancel was enqueued this frame
+        private static bool _toolEndForcedLogged;  // log the forced finish once
+        private static int _twoFrames;             // consecutive Advance frames in Two/Resume
+
+        // Two/Resume stuck-state frame-count trigger. A synthetic bottom-down with no paired up
+        // keeps the engine in Two/Resume; a paired SecondUp leaves that state (and resets
+        // _twoFrames), so _twoFrames >= this means no SecondUp arrived for this many frames.
+        internal const int TwoFingerStuckFrames = 120;
 
         internal static bool GuardEnabled
         {
@@ -317,6 +331,9 @@ namespace AgentTouchFix
                 {
                     if (_downCount > 0) _downCount--;
                 }
+                // Record the terminal tool signal so Process_Postfix can force the finish the
+                // blockedTool branch swallowed (Process(bool) itself cannot see the signal type).
+                if (name == "ToolEnd" || name == "ToolCancel") _toolEndSeen = true;
             }
             catch { }
             return true;
@@ -341,6 +358,11 @@ namespace AgentTouchFix
             if (!GuardEnabled) return;
             try
             {
+                // Frame counter for the Two/Resume stuck-state reset: counts consecutive Advance
+                // frames spent in Two/Resume (a SecondUp leaves that state and resets the count).
+                if (IsTwoOrResumeState(__instance)) _twoFrames++;
+                else _twoFrames = 0;
+
                 // Two/Resume stuck-state reset: independent of the no-finger gate, because a
                 // synthetic bottom-down with no paired up keeps touchCount > 0 forever.
                 ResetStuckTwoFinger(__instance, time);
@@ -380,8 +402,12 @@ namespace AgentTouchFix
                 if (!IsTwoOrResumeState(engine)) return;
                 long twoAt = ReadTwoAt(engine);
                 long lastMove = ReadLastMove(engine);
-                if (time - twoAt <= TwoFingerStuckMs) return;
-                if (time - lastMove <= TwoFingerStuckMs) return;
+                // Two independent triggers, OR-ed: the time gate (lastMove is refreshed every
+                // frame by TouchGestureEngine.Move, so it can be架空) and the frame counter
+                // (consecutive Two/Resume frames, which a SecondUp would reset). Either forces Idle.
+                bool timeExpired = time - twoAt > TwoFingerStuckMs && time - lastMove > TwoFingerStuckMs;
+                bool frameExpired = _twoFrames >= TwoFingerStuckFrames;
+                if (!timeExpired && !frameExpired) return;
 
                 Type engineType = Engine();
                 FieldInfo state = Refl.F(engineType, "state");
@@ -392,7 +418,8 @@ namespace AgentTouchFix
                 state.SetValue(engine, idle.GetValue(null));
 
                 string[] fields = { "twoX", "twoY", "twoStartX", "twoStartY", "twoDistance",
-                                    "twoStartDistance", "twoMoved", "twoPan", "twoUi", "twoAt" };
+                                    "twoStartDistance", "twoMoved", "twoPan", "twoUi", "twoAt",
+                                    "lastMove" };
                 for (int i = 0; i < fields.Length; i++)
                 {
                     FieldInfo f = Refl.F(engineType, fields[i]);
@@ -401,8 +428,9 @@ namespace AgentTouchFix
                     else if (f.FieldType == typeof(bool)) f.SetValue(engine, false);
                     else if (f.FieldType == typeof(float)) f.SetValue(engine, 0f);
                 }
-                Refl.Info("two-finger reset: engine stuck in Two/Resume > " + TwoFingerStuckMs
-                          + "ms -> forced Idle");
+                _twoFrames = 0;
+                Refl.Info("two-finger reset: engine stuck in Two/Resume ("
+                          + (timeExpired ? "time" : "frame") + ") -> forced Idle");
             }
             catch (Exception e) { Refl.Err("two-finger reset: " + e.Message); }
         }
@@ -423,8 +451,14 @@ namespace AgentTouchFix
                 // Independent of the master guard switch: the tool-end release reset has its own
                 // on/off switch (WTIO_Settings_ToolEndReset / agenttouchfix.toolendreset).
                 ResetStuckToolOnRelease();
+                // Signal-based forced finish: this frame carried a ToolEnd/ToolCancel (recorded by
+                // Enqueue_Prefix). The blockedTool branch of MobileTouchInput.Process swallows it
+                // (clears blockedTool and continues, never reaching the branch that resets
+                // drawingTool / ends the toolbar), so force the finish regardless of blockedTool.
+                ForceToolEndFinish();
             }
             catch (Exception e) { Refl.Err("touch watchdog: " + e.Message); }
+            finally { _toolEndSeen = false; }
         }
 
         private static void WatchdogToolState()
@@ -455,6 +489,7 @@ namespace AgentTouchFix
             FieldInfo ready = Refl.F(mti, "ready");
             if (ready != null) ready.SetValue(null, false);
             ClearToolbar();
+            ClearDragBox();
             _toolSinceMs = -100000L;
             Refl.Info("touch watchdog: stuck drawingTool/blockedTool > " + StuckMs + "ms with no finger -> cleared");
         }
@@ -498,9 +533,66 @@ namespace AgentTouchFix
                 FieldInfo ready = Refl.F(mti, "ready");
                 if (ready != null) ready.SetValue(null, false);
                 ClearToolbar();   // tears down the toolbar + drag box (End path equivalent)
+                ClearDragBox();   // Selector.dragBox.active is the anchor the region spreads from
                 Refl.Info("tool-end reset: stuck drawingTool cleared (ToolEnd was blocked/dropped)");
             }
             catch (Exception e) { Refl.Err("tool-end reset: " + e.Message); }
+        }
+
+        /// <summary>
+        /// Immediate, signal-driven finish of a tool gesture whose ToolEnd/ToolCancel was swallowed
+        /// by the blockedTool branch of MobileTouchInput.Process. Unlike ResetStuckToolOnRelease
+        /// (time-based, gated on no finger being down), this fires the moment the terminal signal
+        /// is observed, because ToolEnd/ToolCancel is by definition a finger-up signal. It always
+        /// performs the three things that actually clear the stuck state: end/cancel the toolbar
+        /// (End() while its tool is still Active, else Cancel()), clear drawingTool/blockedTool,
+        /// and clear Selector.dragBox.active.
+        /// </summary>
+        private static void ForceToolEndFinish()
+        {
+            if (!ToolEndResetEnabled) return;
+            if (!_toolEndSeen) return;
+            try
+            {
+                EndOrCancelToolbar();
+                Type mti = MobileInput();
+                if (mti != null)
+                {
+                    FieldInfo drawing = Refl.F(mti, "drawingTool");
+                    if (drawing != null) drawing.SetValue(null, false);
+                    FieldInfo blocked = Refl.F(mti, "blockedTool");
+                    if (blocked != null) blocked.SetValue(null, false);
+                }
+                ClearDragBox();
+                if (!_toolEndForcedLogged)
+                {
+                    _toolEndForcedLogged = true;
+                    Refl.Info("WTIO reset: tool end forced (blocked swallow)");
+                }
+            }
+            catch (Exception e) { Refl.Err("tool-end forced: " + e.Message); }
+        }
+
+        /// <summary>End the toolbar while its tool is still Active; otherwise Cancel() to tear it
+        /// down. Reflection-only, fails soft.</summary>
+        private static void EndOrCancelToolbar()
+        {
+            try
+            {
+                Type tb = Refl.TPrefer("PortUI", "PortUI.ContextualActionToolbar");
+                if (tb == null) return;
+                PropertyInfo active = Refl.Prop(tb, "Active");
+                bool isActive = false;
+                if (active != null) { try { isActive = (bool)active.GetValue(null, null); } catch { } }
+                if (isActive)
+                {
+                    MethodInfo end = Refl.M(tb, "End");
+                    if (end != null) { end.Invoke(null, null); return; }
+                }
+                MethodInfo cancel = Refl.M(tb, "Cancel");
+                if (cancel != null) cancel.Invoke(null, new object[] { false });
+            }
+            catch { }
         }
 
         // ---------------------------------------------------------------- 2. cold start reset
