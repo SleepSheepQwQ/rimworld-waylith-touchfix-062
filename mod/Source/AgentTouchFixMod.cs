@@ -365,7 +365,7 @@ namespace AgentTouchFix
         internal const string HarmonyId = "sleepsheep.waylith.wtio";
         // Printed in the bootstrap log line (About.xml modVersion). AssemblyVersion is frozen
         // at 1.28.0.0, so reading it would misreport the mod version.
-        internal const string ModVersion = "1.30.8";
+        internal const string ModVersion = "1.30.9";
         internal static readonly HarmonyLib.Harmony H = new HarmonyLib.Harmony(HarmonyId);
 
         // Failed-patch labels surfaced in the bootstrap summary (in-game dialog names the culprit).
@@ -517,6 +517,13 @@ namespace AgentTouchFix
             Add("PortUI.MobileTouchInput.Process (trace)",
                 () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Process"),
                 null, MI(typeof(TracePatch), "Process_Postfix"), -1, ref ok, ref skipped, ref failed);
+
+            // 1.30.9: pointer-count invariant fix for the Waylith input bridge. When the primary
+            // pointer switches, MainWindowHandler.OnPointerReleased -> OnButton drops the old
+            // pointer's release behind IsGamePointer, so InputState.buttonDown[] stays true and the
+            // left click is stuck until restart. PointerReleasePatch counts down pointers and
+            // force-releases Left/Right/Middle whenever none are down. Reflection-only, fail soft.
+            PointerReleasePatch.Install(ref ok, ref skipped, ref failed);
 
             // v9: NO AndroidMemoryAndGcGovernor patch of any kind. v7 skipped the second of the two
             // texture releases a pressure event produced and v8 answered TRIM_MEMORY_UI_HIDDEN(20)
@@ -683,7 +690,7 @@ namespace AgentTouchFix
             catch { return null; }
         }
 
-        private static void Add(string label, Func<MethodBase> target, MethodInfo prefix, MethodInfo postfix, int priority,
+        internal static void Add(string label, Func<MethodBase> target, MethodInfo prefix, MethodInfo postfix, int priority,
             ref int ok, ref int skipped, ref int failed, MethodInfo transpiler = null)
         {
             try
