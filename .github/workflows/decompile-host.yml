@@ -46,6 +46,14 @@ jobs:
         if: steps.dlls.outputs.cache-hit != 'true'
         run: bash ci/fetch-dlls.sh v0.0.62 dlls/0.0.62
 
+      - name: Ensure Waylith.Windowing.dll
+        run: |
+          set -euo pipefail
+          if [ ! -s dlls/0.0.62/Waylith.Windowing.dll ]; then
+            curl -fsSL --retry 3 -o dlls/0.0.62/Waylith.Windowing.dll               https://github.com/SleepSheepQwQ/rimworld-waylith-dlls/releases/download/v0.0.62/Waylith.Windowing.dll
+          fi
+          ls -l dlls/0.0.62/Waylith.Windowing.dll
+
       - name: Install ilspycmd
         run: dotnet tool install --global ilspycmd --version ${{ env.ILSPY_VERSION }}
 
