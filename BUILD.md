@@ -10,7 +10,7 @@ Current build and verification record for the Waylith Android port (target 0.0.6
 | packageId | `sleepsheep.waylith.wtio` |
 | Project | `mod/AgentTouchFix.csproj` (legacy project filename) |
 | Assembly | `WTIOUnifiedTouchFix.dll` |
-| Version | `1.30.1` |
+| Version | `1.30.2` |
 | Target | RimWorld 1.7 / Waylith Android `0.0.62` (`com.ports1de.waylith`) |
 | License | MIT |
 
@@ -36,6 +36,18 @@ WTIOUnifiedTouchFix/Languages/{English,ChineseSimplified,Russian}/Keyed/WTIO_Uni
 
 The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/game assemblies staged into the mod.
 
+## 1.30.2 change summary
+
+1.30.2 reverts the accidental removal of the checkbox snap-back fix (`ToggleFixPatches`)
+from 1.30.0. The cleanup assumed native `MobileToggles.Tap` was an active, ungated
+equivalent, but it is gated: `PortUI.decompiled.cs:14460` (`MobileToggles.Tap`) and
+`:16623` (`Contact.Accept`) both early-return when `Bootstrap.External || !TouchMode`,
+so once WTIO loads (`External = true`) the native chain is a no-op. Restored:
+`ToggleFixPatches.cs`, the `AgentTouchFixMod` `Bind()`/`StartupBlocked`/`TogglePrefix()`
+/`ToggleInvisibleDraggable` registration, the `checkboxFixEnabled` setting, and the
+`WTIO_Settings_Checkbox` key in all three languages. Device regression check: a phantom
+checkbox or needing two taps to toggle means the fix regressed.
+
 ## 1.30.1 change summary
 
 1.30.1 fixes the two 0.0.62-specific breakages that made the 1.30.0 build fail/skip on real devices:
@@ -52,10 +64,10 @@ The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/
 
 Removed patches that native 0.0.62 already handles, so the mod only keeps what the
 game still needs:
-- Checkbox / toggle snap-back fix (`ToggleFixPatches` + `ToggleFixLogic`) removed:
-  native `MobileToggles.Tap` already intercepts `Widgets.ToggleInvisibleDraggable`
-  and `Contact.Accept` swallows the phantom second press via the identical native
-  `ToggleFixLogic` (SwallowWindowMs=90 / SameSpotPx=24).
+- Checkbox / toggle snap-back fix (`ToggleFixPatches` + `ToggleFixLogic`) removed in
+  1.30.0 (native `MobileToggles.Tap` was assumed to be an ungated equivalent), then
+  **reverted in 1.30.2** because `:14460`/`:16623` show the native chain is gated by
+  `Bootstrap.External` and is a no-op once WTIO loads.
 - `EdgeScrollFix` Fix 1 (pickerBounds staleness) removed: native resets
   `pickerBounds` every repaint frame (`PortUI.decompiled.cs:10751`), so the mod's
   clearing was redundant. Fix 2 (nativeTarget stale IsTargeting) is **kept**
@@ -64,8 +76,8 @@ game still needs:
   outside `Process`; on the frame targeting exits, `Enqueue` reads a stale value
   and drops the whole touch (Begin/Move/End). Fix 3 (EdgeScreenScroll forced-false)
   is kept because native still forces the getter to false (`:10667`).
-- Dropped the now-orphaned `checkboxFixEnabled` setting and the
-  `WTIO_Settings_Checkbox` translation key in all three languages.
+- The `checkboxFixEnabled` setting and `WTIO_Settings_Checkbox` key were dropped in
+  1.30.0 and **restored in 1.30.2** (all three languages).
 
 ## 1.29.0 change summary
 

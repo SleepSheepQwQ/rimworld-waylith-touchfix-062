@@ -20,6 +20,8 @@ namespace AgentTouchFix
         // rotates independently, so enabling logging can never create an unbounded file.
         internal const string ExternalLogPath = "/sdcard/Download/agenttouchfix.log";
         internal const string DiagFlagPath = "/data/data/com.ports1de.waylith/files/game/agenttouchfix.diag";
+        // v20: kill switch - if this file exists, the checkbox snap-back fix is NOT registered (isolate crash).
+        internal const string ToggleKillPath = "/data/data/com.ports1de.waylith/files/game/agenttouchfix.notoggle";
 
         // -1 = not read yet, 0 = absent, 1 = present. Read once during Bootstrap.
         private static int _diagFlag = -1;
@@ -490,6 +492,18 @@ namespace AgentTouchFix
 #endif
 
 
+            ToggleFixPatches.Bind();
+            bool _toggleKilled = false;
+            try { _toggleKilled = File.Exists(Refl.ToggleKillPath); } catch { }
+            try { if (System.Environment.GetEnvironmentVariable("AGENTTOUCHFIX_NOTOGGLE") == "1") _toggleKilled = true; } catch { }
+            ToggleFixPatches.StartupBlocked = _toggleKilled;
+            if (!_toggleKilled)
+            {
+                Add("Verse.Widgets.ToggleInvisibleDraggable", () => Refl.M(Refl.TPrefer("Assembly-CSharp", "Verse.Widgets"), "ToggleInvisibleDraggable"),
+                    TogglePrefix(), null, -1, ref ok, ref skipped, ref failed);
+            }
+
+
             // v7 B needs no patch of its own: MobileSelectionController.Tap is already patched above
             // and ToolPatches.Tap_Prefix now also takes over a building double tap.
 
@@ -534,6 +548,36 @@ namespace AgentTouchFix
             catch (Exception e)
             {
                 Refl.Warn("UI.MouseMapPosition prefix could not be built: " + e.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// v24: Verse.Widgets.ToggleInvisibleDraggable(Rect, ref bool, bool, bool) is void.
+        /// The Rect parameter is UnityEngine.Rect, which this mod refuses to reference at compile
+        /// time, so ToggleFixPatches.ToggleInvisibleDraggable_Prefix&lt;T&gt; is closed over the live
+        /// parameter type here and really takes '(Rect, ref bool, bool, bool)'.
+        /// </summary>
+        private static MethodInfo TogglePrefix()
+        {
+            try
+            {
+                MethodInfo target = Refl.M(Refl.TPrefer("Assembly-CSharp", "Verse.Widgets"), "ToggleInvisibleDraggable");
+                if (target == null) return null;
+                ParameterInfo[] ps = target.GetParameters();
+                if (ps.Length < 1) return null;
+                MethodInfo open = typeof(ToggleFixPatches).GetMethod("ToggleInvisibleDraggable_Prefix",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                if (open == null || !open.IsGenericMethodDefinition)
+                {
+                    Refl.Warn("toggle prefix method missing or not generic - snap-back fix not installed");
+                    return null;
+                }
+                return open.MakeGenericMethod(ps[0].ParameterType);
+            }
+            catch (Exception e)
+            {
+                Refl.Warn("toggle prefix could not be built: " + e.Message);
                 return null;
             }
         }

@@ -5,6 +5,7 @@ namespace AgentTouchFix
 {
     public sealed class TouchFixSettings : ModSettings
     {
+        public volatile bool checkboxFixEnabled = true;
         public volatile bool textFixEnabled = false;
         public volatile bool tooltipFixEnabled = true;
         public volatile bool touchUiFixEnabled = true;
@@ -18,6 +19,9 @@ namespace AgentTouchFix
         public override void ExposeData()
         {
             base.ExposeData();
+            bool checkboxFixEnabledValue = checkboxFixEnabled;
+            Scribe_Values.Look(ref checkboxFixEnabledValue, "checkboxFixEnabled", true);
+            checkboxFixEnabled = checkboxFixEnabledValue;
             bool textFixEnabledValue = textFixEnabled;
             Scribe_Values.Look(ref textFixEnabledValue, "textFixEnabled", false);
             textFixEnabled = textFixEnabledValue;
@@ -55,6 +59,7 @@ namespace AgentTouchFix
     public sealed class TouchFixSettingsMod : Mod
     {
         private static volatile TouchFixSettings settings;
+        internal static bool CheckboxFixEnabled => settings == null || settings.checkboxFixEnabled;
         internal static bool TextFixEnabled => settings != null && settings.textFixEnabled;
         internal static bool TextFixActive;
         internal static bool TooltipFixEnabled => settings == null || settings.tooltipFixEnabled;
@@ -78,6 +83,13 @@ namespace AgentTouchFix
         {
             float x = inRect.x + 8f, y = inRect.y + 4f, w = inRect.width - 16f;
             float h = 32f;
+            y += h + 3f;
+            if (DrawSwitch(new Rect(x, y, w, h), "WTIO_Settings_Checkbox".Translate(), CheckboxFixEnabled, ToggleFixPatches.Available))
+            {
+                settings.checkboxFixEnabled = !settings.checkboxFixEnabled;
+                ToggleFixPatches.ResetDedup();
+                WriteSettings();
+            }
             y += h + 3f;
 #if WTIO_IME
             if (DrawSwitch(new Rect(x, y, w, h), "WTIO_Settings_IME".Translate(), TextFixEnabled))

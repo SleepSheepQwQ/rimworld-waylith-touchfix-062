@@ -2,6 +2,8 @@
 <LanguageData>
   <WTIO_Settings_Category>WTIO — единое исправление сенсорного ввода</WTIO_Settings_Category>
 
+  <WTIO_Settings_Checkbox>Исправление флажков</WTIO_Settings_Checkbox>
+
   <WTIO_Settings_IME>Экспериментальное восстановление текста IME (нужен перезапуск)</WTIO_Settings_IME>
   <WTIO_Settings_Tooltip>Подавление подсказок</WTIO_Settings_Tooltip>
   <WTIO_Settings_TouchUi>Защита сенсорного интерфейса от проникновения ввода</WTIO_Settings_TouchUi>

@@ -1,6 +1,6 @@
 # WTIO 0.0.62 — cold-start / stuck-gesture diagnosis & fix
 
-Mod: WTIO Unified Touch Fix (sleepsheep.waylith.wtio), Waylith 0.0.62. Mod version 1.30.1.
+Mod: WTIO Unified Touch Fix (sleepsheep.waylith.wtio), Waylith 0.0.62. Mod version 1.30.2.
 This document records the root cause, evidence strength, the patch, its switches and
 fallback, build/assertion results, and the remaining device-verification list.
 

@@ -2,6 +2,8 @@
 <LanguageData>
   <WTIO_Settings_Category>WTIO 统一触控修复</WTIO_Settings_Category>
 
+  <WTIO_Settings_Checkbox>复选框交互修复</WTIO_Settings_Checkbox>
+
   <WTIO_Settings_IME>实验性输入法文本恢复（需重启）</WTIO_Settings_IME>
   <WTIO_Settings_Tooltip>提示框抑制</WTIO_Settings_Tooltip>
   <WTIO_Settings_TouchUi>触控界面防穿透</WTIO_Settings_TouchUi>
