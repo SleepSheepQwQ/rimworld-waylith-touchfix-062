@@ -92,7 +92,7 @@ Harmony IDs, package id, assembly name and the `AgentTouchFix` namespace are unt
 
 ## 6. Host assertions (`host/Gate.cs`)
 
-Three new hard assertions (the host workflow now builds the mod and stages its assembly
+Three new hard assertions (the host job now reuses the build-mod artifact and stages the mod assembly
 next to the game DLLs):
 - **assert 4** — game targets exist (`Ports1de.TouchGestureEngine.Advance/Move`,
   `MobileTouchInput.Process/Enqueue`, private `state`/`lastMove`, `drawingTool`/`blockedTool`)

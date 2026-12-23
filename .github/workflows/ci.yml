@@ -2,17 +2,23 @@ name: ci
 
 on:
   workflow_dispatch:
+    inputs:
+      demo_fail:
+        description: 'Flip assert 1 to FAIL to prove the exit code turns the job red'
+        required: false
+        default: 'false'
   push:
     paths:
       - 'mod/**'
       - 'ci/**'
-      - '.github/workflows/ci.yml'
+      - 'host/**'
+      - '.github/workflows/**'
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -36,6 +42,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+          cache: dotnet
 
       - name: Build WTIO Unified Touch Fix
         run: dotnet build mod/AgentTouchFix.csproj -c Release -v minimal -p:ReferenceDir=../dlls/0.0.62
@@ -65,4 +72,70 @@ jobs:
         with:
           name: WTIOUnifiedTouchFix
           path: dist/WTIOUnifiedTouchFix.zip
+          if-no-files-found: error
+
+  host:
+    needs: build-mod
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+          cache: dotnet
+
+      - name: Restore DLL cache
+        id: dlls
+        uses: actions/cache@v4
+        with:
+          path: dlls/0.0.62
+          key: wtio-dlls-v0.0.62
+          restore-keys: wtio-dlls-v0.0.62-
+
+      - name: Fetch runtime DLLs
+        if: steps.dlls.outputs.cache-hit != 'true'
+        run: bash ci/fetch-dlls.sh v0.0.62 dlls/0.0.62
+
+      - name: Download mod artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: WTIOUnifiedTouchFix
+          path: mod-artifact
+
+      - name: Stage mod assembly next to the game DLLs
+        run: |
+          set -euo pipefail
+          MOD_DLL=$(find mod-artifact -name WTIOUnifiedTouchFix.dll -print -quit)
+          if [ -z "$MOD_DLL" ]; then
+            echo "ERROR: WTIOUnifiedTouchFix.dll not found in artifact"; exit 1
+          fi
+          mkdir -p dlls/0.0.62
+          cp "$MOD_DLL" dlls/0.0.62/WTIOUnifiedTouchFix.dll
+
+      - name: Run host static assertions
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.demo_fail }}" = "true" ]; then
+            dotnet run --project host/Host.csproj -c Release -- --force-fail -- dlls/0.0.62 > host-assertions.log 2>&1
+          else
+            dotnet run --project host/Host.csproj -c Release -- dlls/0.0.62 > host-assertions.log 2>&1
+          fi
+
+      - name: Append summary
+        if: always()
+        run: |
+          {
+            echo "## host — static assertions"
+            echo ""
+            tail -n 20 host-assertions.log >> "$GITHUB_STEP_SUMMARY"
+          } || true
+
+      - name: Upload host assertions log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-assertions
+          path: host-assertions.log
           if-no-files-found: error
