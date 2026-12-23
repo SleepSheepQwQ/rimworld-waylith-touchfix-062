@@ -8,7 +8,7 @@ namespace AgentTouchFix
     /// v9: files/game/agenttouchfix.tips decides what happens to tooltips under a finger.
     ///
     ///   park     (default) - on the legacy RwHost chain, push the virtual cursor off screen
-    ///                        after the last finger leaves. On 0.0.47 semantic touch, cursor
+    ///                        after the last finger leaves. On the legacy semantic-touch build, cursor
     ///                        movement is disabled because it breaks menu placement and can turn
     ///                        a held pointer into an off-screen drag-box origin.
     ///   suppress           - only the TipRegion suppression (no cursor movement).

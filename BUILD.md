@@ -10,7 +10,7 @@ Current build and verification record for the Waylith Android port (target 0.0.6
 | packageId | `sleepsheep.waylith.wtio` |
 | Project | `mod/AgentTouchFix.csproj` (legacy project filename) |
 | Assembly | `WTIOUnifiedTouchFix.dll` |
-| Version | `1.30.8` |
+| Version | `1.31.0` |
 | Target | RimWorld 1.7 / Waylith Android `0.0.62` (`com.ports1de.waylith`) |
 | License | MIT |
 
@@ -35,6 +35,24 @@ WTIOUnifiedTouchFix/Languages/{English,ChineseSimplified,Russian}/Keyed/WTIO_Uni
 ```
 
 The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/game assemblies staged into the mod.
+
+## 1.31.0 change summary
+
+- Single-point root fix for the Waylith input bridge (`BridgeReleasePatch.cs`): the bridge's
+  `OnButton(window, in PointerEvent, bool pressed)` guards every release behind
+  `IsGamePointer(e)`, so once the primary pointer switches the old pointer's release is dropped
+  and `InputState.buttonDown[]` stays true until restart. The prefix now only intercepts the
+  non-game-pointer release (`pressed == false && !IsGamePointer(e)`) and feeds it straight into
+  `InputState.OnMouseButton(ToMouseButton(e.Button), false, MousePosition)`, returning `false`
+  (skip the native drop). Presses and game-pointer releases still return `true` (native handles
+  them). Reflection-only, fail soft, one `Refl.Warn` on failure. Switch
+  `agenttouchfix.bridgerelease.off` (default on).
+- Removed the pointer-count compensation (`PointerReleasePatch.cs`) and the barrier
+  break->continue transpiler (`BarrierContinuePatch.cs`): the root fix above makes both redundant.
+- Diagnostic trace (`TracePatch.cs`) is now **default off**; `agenttouchfix.trace.on` enables it
+  (the old `agenttouchfix.trace.off` switch is no longer read).
+- `ToolEndReset` and `TwoFingerReset` stay default off; `SecondDownIdle` and `UpSecondUp` stay
+  default on; `ClearDragBox` is only reached from the reset paths (no timers added).
 
 ## 1.30.8 change summary
 
@@ -148,7 +166,7 @@ checkbox or needing two taps to toggle means the fix regressed.
 - The two `ColdStartGestureGuard` patches resolve `Ports1de.TouchGestureEngine` (was the wrong
   `PortUI.TouchGestureEngine` namespace), so the `Advance`/`Move` patches no longer register as
   `skipped`.
-- Cleaned legacy 0.0.47 wording from the three-language settings footer and docs; three-language
+- Cleaned legacy wording from the three-language settings footer and docs; three-language
   key sets are identical.
 
 
@@ -172,7 +190,7 @@ game still needs:
 ## 1.29.0 change summary
 
 0.0.62-focused release: added the cold-start / stuck-gesture guard plus the
-experimental pinch zoom guard, and removed the legacy 0.0.47 compatibility chain.
+experimental pinch zoom guard, and removed the legacy compatibility chain.
 
 ## CI gates (current, as of 2026-12-22)
 

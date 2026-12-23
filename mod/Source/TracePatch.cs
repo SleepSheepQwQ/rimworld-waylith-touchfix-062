@@ -10,21 +10,21 @@ namespace AgentTouchFix
     /// <summary>
     /// 1.30.8 diagnostic trace. Answers "which layer is stuck" in one line instead of guessing.
     /// Reflection-only (no PortUI/RwHost/UnityEngine compile-time dependency), fail-soft: every
-    /// member read degrades to "?" instead of throwing. Default on; the file
-    /// agenttouchfix.trace.off turns it off. Hangs on the same two targets as the guard
+    /// member read degrades to "?" instead of throwing. Default OFF; the file
+    /// agenttouchfix.trace.on turns it on. Hangs on the same two targets as the guard
     /// (MobileTouchInput.Process postfix, TouchGestureEngine.Advance postfix) and counts signals
     /// from MobileTouchInput.Enqueue.
     /// </summary>
     internal static class TracePatch
     {
-        internal const string TraceOffFlagPath =
-            "/data/data/com.ports1de.waylith/files/game/agenttouchfix.trace.off";
+        internal const string TraceOnFlagPath =
+            "/data/data/com.ports1de.waylith/files/game/agenttouchfix.trace.on";
         internal const int MaxTraceLines = 400;
         internal const int TraceFallbackFrames = 120;
         internal const int MaxMbDownPerSec = 3;
 
         private static bool _traceResolved;
-        private static bool _traceEnabled = true;
+        private static bool _traceEnabled = false;
         private static string _lastStateName = "";
         private static string _lastDraw = "";
         private static string _lastDrag = "";
@@ -52,9 +52,9 @@ namespace AgentTouchFix
                 if (!_traceResolved)
                 {
                     _traceResolved = true;
-                    bool off = false;
-                    try { off = File.Exists(TraceOffFlagPath); } catch { }
-                    _traceEnabled = !off;
+                    bool on = false;
+                    try { on = File.Exists(TraceOnFlagPath); } catch { }
+                    _traceEnabled = on;
                 }
                 return _traceEnabled;
             }

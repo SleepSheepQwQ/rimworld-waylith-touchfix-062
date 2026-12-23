@@ -1,6 +1,6 @@
 # WTIO 0.0.62 — cold-start / stuck-gesture diagnosis & fix
 
-Mod: WTIO Unified Touch Fix (sleepsheep.waylith.wtio), Waylith 0.0.62. Mod version 1.30.8.
+Mod: WTIO Unified Touch Fix (sleepsheep.waylith.wtio), Waylith 0.0.62. Mod version 1.31.0.
 This document records the root cause, evidence strength, the patch, its switches and
 fallback, build/assertion results, and the remaining device-verification list.
 
@@ -97,7 +97,7 @@ than the threshold is reset; a live moving pinch is never cut.
   stuck state is left for the user to clear manually. `StuckMs` stays 1500 ms because the
   no-finger gate already prevents false positives on long holds.
 
-## 5. Removed legacy code (0.0.47-era, user-authorized)
+## 5. Removed legacy code (user-authorized)
 
 - Deleted `InputReleasePatches.cs` and `PointerPatches.cs` (whole files).
 - Removed the legacy `TouchActivity.Note(object)`, `CursorPark`, `Touch_Postfix` and the
