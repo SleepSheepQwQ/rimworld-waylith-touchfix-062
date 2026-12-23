@@ -438,7 +438,12 @@ namespace AgentTouchFix
                 -1, ref ok, ref skipped, ref failed,
                 MI(typeof(TouchUiPatches), "MobileTouchProcess_Transpiler"));
 
-            // Waylith 0.0.62: only the EdgeScreenScroll forced-false fix is still needed (Fix 1/Fix 2 removed).
+            // Waylith 0.0.62: EdgeScreenScroll forced-false fix (Fix 3) kept; Fix 1 removed;
+            // Fix 2 (nativeTarget stale IsTargeting) kept — see EdgeScrollFix.
+
+            Add("PortUI.MobileTouchInput.Enqueue",
+                () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Enqueue"),
+                MI(typeof(EdgeScrollFix), "Enqueue_Prefix"), null, -1, ref ok, ref skipped, ref failed);
 
             Add("PortUI.MobileTouchInput.Enqueue",
                 () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Enqueue"),
