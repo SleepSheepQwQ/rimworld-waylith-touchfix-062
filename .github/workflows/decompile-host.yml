@@ -93,6 +93,13 @@ jobs:
             git push origin release/062
           fi
 
+      - name: Upload decompiled sources
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-decompile-src
+          path: out/decompile
+          if-no-files-found: error
+
       - name: Upload decompiled docs
         uses: actions/upload-artifact@v4
         with:
