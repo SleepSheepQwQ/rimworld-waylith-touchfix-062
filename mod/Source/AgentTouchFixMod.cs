@@ -218,7 +218,7 @@ namespace AgentTouchFix
             Sink("ERROR", m);
         }
 
-        /// <summary>File-only trace sink for the 1.30.8 diagnostic trace. Bypasses the general
+        /// <summary>File-only trace sink for the 1.31.0 diagnostic trace. Bypasses the general
         /// logging switch (trace is its own opt-in diagnostic); still rotates and fails soft.</summary>
         internal static void Trace(string m)
         {
@@ -365,7 +365,7 @@ namespace AgentTouchFix
         internal const string HarmonyId = "sleepsheep.waylith.wtio";
         // Printed in the bootstrap log line (About.xml modVersion). AssemblyVersion is frozen
         // at 1.28.0.0, so reading it would misreport the mod version.
-        internal const string ModVersion = "1.30.9";
+        internal const string ModVersion = "1.31.0";
         internal static readonly HarmonyLib.Harmony H = new HarmonyLib.Harmony(HarmonyId);
 
         // Failed-patch labels surfaced in the bootstrap summary (in-game dialog names the culprit).
@@ -452,14 +452,6 @@ namespace AgentTouchFix
                 null, MI(typeof(TouchUiPatches), "FloatMenuChosen_Postfix"),
                 -1, ref ok, ref skipped, ref failed);
 
-            // 1.30.7: barrier break->continue (BarrierContinuePatch). Registered BEFORE the
-            // TouchUiPatches transpiler below so this transpiler sees the original Enumerable.Any
-            // call; the two transpilers chain on the same method.
-            Add("PortUI.MobileTouchInput.Process (barriercontinue)",
-                () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Process"),
-                null, null, -1, ref ok, ref skipped, ref failed,
-                MI(typeof(BarrierContinuePatch), "Transpiler"));
-
             Add("PortUI.MobileTouchInput.Process",
                 () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Process"),
                 MI(typeof(TouchUiPatches), "MobileTouchProcess_Prefix"),
@@ -490,7 +482,7 @@ namespace AgentTouchFix
                 () => Refl.M(Refl.TPrefer("PortUI", "Ports1de.TouchGestureEngine"), "Move"),
                 MI(typeof(ColdStartGestureGuard), "Move_Prefix"), null, -1, ref ok, ref skipped, ref failed);
 
-            // 1.30.7: event-driven Up->SecondUp hand-off (UpSecondUpPatch) and the
+            // 1.31.0: event-driven Up->SecondUp hand-off (UpSecondUpPatch) and the
             // SecondDown-while-Idle gate (SecondDownIdlePatch). Both reflection-only, fail soft.
             Add("Ports1de.TouchGestureEngine.Up (upsecond)",
                 () => UpSecondUpPatch.TargetMethod(),
@@ -504,8 +496,9 @@ namespace AgentTouchFix
                 () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Process"),
                 null, MI(typeof(ColdStartGestureGuard), "Process_Postfix"), -1, ref ok, ref skipped, ref failed);
 
-            // 1.30.8: diagnostic trace (TracePatch) - reflection-only, fail-soft, default on,
-            // agenttouchfix.trace.off to disable. Counts signals from Enqueue, traces per frame.
+            // 1.31.0: diagnostic trace (TracePatch) - reflection-only, fail-soft, default OFF.
+            // agenttouchfix.trace.on enables it (agenttouchfix.trace.off is no longer read).
+            // Counts signals from Enqueue, traces per frame.
             Add("PortUI.MobileTouchInput.Enqueue (trace)",
                 () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Enqueue"),
                 MI(typeof(TracePatch), "Enqueue_Prefix"), null, -1, ref ok, ref skipped, ref failed);
@@ -518,12 +511,12 @@ namespace AgentTouchFix
                 () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Process"),
                 null, MI(typeof(TracePatch), "Process_Postfix"), -1, ref ok, ref skipped, ref failed);
 
-            // 1.30.9: pointer-count invariant fix for the Waylith input bridge. When the primary
-            // pointer switches, MainWindowHandler.OnPointerReleased -> OnButton drops the old
-            // pointer's release behind IsGamePointer, so InputState.buttonDown[] stays true and the
-            // left click is stuck until restart. PointerReleasePatch counts down pointers and
-            // force-releases Left/Right/Middle whenever none are down. Reflection-only, fail soft.
-            PointerReleasePatch.Install(ref ok, ref skipped, ref failed);
+            // 1.31.0: single-point root fix for the Waylith input bridge. OnButton guards every
+            // release behind IsGamePointer, so once the primary pointer switches the old pointer's
+            // release is dropped and InputState.buttonDown[] stays true. BridgeReleasePatch only
+            // intercepts the non-game-pointer release and feeds it straight into
+            // InputState.OnMouseButton. Reflection-only, fail soft.
+            BridgeReleasePatch.Install(ref ok, ref skipped, ref failed);
 
             // v9: NO AndroidMemoryAndGcGovernor patch of any kind. v7 skipped the second of the two
             // texture releases a pressure event produced and v8 answered TRIM_MEMORY_UI_HIDDEN(20)
@@ -533,7 +526,7 @@ namespace AgentTouchFix
             // here may call RequestMemoryTrim, PushTexture or any governor method again.
 
             // Legacy RwHost lifecycle patches are installed only when the old host exists. On
-            // 0.0.47, WindowInputBridge.OnFocusChanged calls InputSystem.ResetAllInput upstream.
+            // legacy host, WindowInputBridge.OnFocusChanged calls InputSystem.ResetAllInput upstream.
             // v7 C: the IME answer is dropped whenever the field's TextEditTarget changed geometry
             // between opening the editor and the callback (Chinese input hits this almost every
             // time). Postfix only: the exact match keeps priority, the relaxed one is same-window,
