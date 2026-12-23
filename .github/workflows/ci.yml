@@ -42,7 +42,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-          cache: dotnet
+          cache: true
 
       - name: Build WTIO Unified Touch Fix
         run: dotnet build mod/AgentTouchFix.csproj -c Release -v minimal -p:ReferenceDir=../dlls/0.0.62
@@ -84,7 +84,7 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-          cache: dotnet
+          cache: true
 
       - name: Restore DLL cache
         id: dlls
