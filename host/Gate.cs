@@ -743,7 +743,14 @@ namespace Host
                     foreach (var dep in new[] { "RimWorld.dll", "Waylith.dll", "PortUI.dll", "Assembly-CSharp.dll", "UnityStubs.dll", "0Harmony.dll" })
                     {
                         string p = Path.Combine(dir, dep);
-                        if (File.Exists(p)) { try { Assembly.LoadFrom(p); } catch { } }
+                        if (File.Exists(p))
+                        {
+                            // Load by bytes: Assembly.LoadFrom can fail on assemblies whose UnityEngine
+                            // references are absent; byte[] loading still registers the assembly in the
+                            // AppDomain so the mod's ResolveCandidates (AppDomain.GetAssemblies) can see it.
+                            try { Assembly.Load(File.ReadAllBytes(p)); }
+                            catch { try { Assembly.LoadFrom(p); } catch { } }
+                        }
                     }
                     string modPath = Path.Combine(dir, "WTIOUnifiedTouchFix.dll");
                     if (File.Exists(modPath))
