@@ -852,6 +852,17 @@ namespace Host
         }
 
 
+        static bool IsGamePointerShapeOkSig(string sig)
+        {
+            if (sig == null) return false;
+            int open = sig.IndexOf('('); int close = sig.LastIndexOf(')');
+            if (open < 0 || close < 0 || open >= close) return false;
+            string body = sig.Substring(open + 1, close - open - 1);
+            string[] ps = body.Split(new[] { ", " }, StringSplitOptions.None);
+            if (ps.Length != 1) return false;
+            return ps[0].StartsWith("ref ", StringComparison.Ordinal);
+        }
+
         // ---------------------------------------------------------------- assert 9
 
         // 1.32.0: same-pipeline empty-pointer cancel + cold-start engine/mouse reset; the time
