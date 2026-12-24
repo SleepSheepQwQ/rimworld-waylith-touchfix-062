@@ -52,6 +52,7 @@ namespace AgentTouchFix
         private static readonly List<BridgeContext> Contexts = new List<BridgeContext>();
         private static MethodInfo _queueMouseButton;   // InputSystem.QueueMouseButton(int,bool,Vector2) - shared
         private static bool _resolved;
+        private static bool _retryQueued;
         private static bool _enabled = true;   // default on
 
         internal static bool Enabled
@@ -70,14 +71,15 @@ namespace AgentTouchFix
             if (!Enabled) { Refl.Info("windowrelease off"); return; }
             try
             {
-                Assembly[] asms = GetAssemblies();
-                List<Type> candidates = new List<Type>(FindBridges());
+                int scanned;
+                List<Type> candidates = new List<Type>(ResolveCandidates(out scanned));
 
                 if (candidates.Count == 0)
                 {
                     Refl.Err("windowrelease: no bridge type found (OnButton + IsGamePointer) across "
-                        + asms.Length + " assemblies, " + candidates.Count + " candidate(s)");
+                        + scanned + " assemblies, " + candidates.Count + " candidate(s)");
                     skipped++;
+                    QueueRetryOnce();
                     return;
                 }
 
@@ -161,6 +163,7 @@ namespace AgentTouchFix
 
                 // Non-game-pointer release: the native guard would drop it. Feed the release straight
                 // into InputSystem.QueueMouseButton so no mouse button can stay stuck down.
+                LogFirstHit(ctx, __instance, e);
                 ReleaseButton(ctx, __instance, e);
                 return false;
             }
@@ -168,6 +171,31 @@ namespace AgentTouchFix
         }
 
         // ---- reflective helpers ----
+
+        private static bool _firstHitLogged;
+
+        // Logs the first real interception exactly once: which button we released and where.
+        private static void LogFirstHit(BridgeContext ctx, object __instance, object e)
+        {
+            if (_firstHitLogged) return;
+            _firstHitLogged = true;
+            int button = -1;
+            string posText = "?";
+            try
+            {
+                if (ctx.ButtonField != null) button = Convert.ToInt32(ctx.ButtonField.GetValue(e));
+                object pos = ctx.PositionField != null ? ctx.PositionField.GetValue(__instance) : null;
+                if (pos != null)
+                {
+                    System.Reflection.FieldInfo xf = pos.GetType().GetField("x");
+                    System.Reflection.FieldInfo yf = pos.GetType().GetField("y");
+                    if (xf != null && yf != null) posText = xf.GetValue(pos) + "," + yf.GetValue(pos);
+                    else posText = pos.ToString();
+                }
+            }
+            catch { }
+            Refl.Info("windowrelease hit: released button=" + button + " pos=" + posText);
+        }
 
         private static BridgeContext ContextFor(object instance)
         {
@@ -201,10 +229,19 @@ namespace AgentTouchFix
 
         private static void ReleaseButton(BridgeContext ctx, object __instance, object e)
         {
-            if (_queueMouseButton == null || ctx.ButtonField == null || ctx.PositionField == null) return;
-            object btn = ctx.ButtonField.GetValue(e);   // Nullable<PointerButton>: null or boxed PointerButton
-            if (btn == null) return;                 // Nullable.GetValueOrDefault -> no button to release
-            int buttonIndex = Convert.ToInt32(btn);
+            if (_queueMouseButton == null || ctx.PositionField == null) return;
+            object btn = ctx.ButtonField != null ? ctx.ButtonField.GetValue(e) : null;   // Nullable<PointerButton>: null or boxed PointerButton
+            int buttonIndex;
+            if (btn == null)
+            {
+                // Nullable<PointerButton> with no value: no specific button to release, so fall
+                // back to releasing the primary (left / 0) button instead of leaving it stuck.
+                buttonIndex = 0;
+            }
+            else
+            {
+                buttonIndex = Convert.ToInt32(btn);
+            }
             object pos = ctx.PositionField.GetValue(__instance);   // UnityEngine.Vector2
             _queueMouseButton.Invoke(null, new object[] { buttonIndex, false, pos });
         }
@@ -230,11 +267,47 @@ namespace AgentTouchFix
             catch { return null; }
         }
 
+        // One-time delayed re-resolve: if the StaticConstructorOnStartup scan ran before Waylith
+        // finished loading, Waylith's WindowInputBridge is not in the AppDomain yet and the first
+        // scan finds nothing. RimWorld's LongEventHandler.ExecuteWhenFinished runs the action after
+        // the current long event (game load) finishes, so the same resolve+install is retried once
+        // when the assembly is finally loaded. No ms/frame thresholds; exactly one retry.
+        private static void QueueRetryOnce()
+        {
+            if (_retryQueued) return;
+            _retryQueued = true;
+            try
+            {
+                Verse.LongEventHandler.ExecuteWhenFinished(() =>
+                {
+                    try
+                    {
+                        int ok = 0, skipped = 0, failed = 0;
+                        Install(ref ok, ref skipped, ref failed);
+                        if (ResolveCandidates(out _).Count > 0)
+                            Refl.Info("windowrelease: retry resolved bridge after delay");
+                        else
+                            Refl.Err("windowrelease: retry still found no bridge type");
+                    }
+                    catch (Exception e)
+                    {
+                        Refl.Err("windowrelease: retry failed: " + e.GetType().Name + ": " + e.Message);
+                    }
+                });
+            }
+            catch (Exception e)
+            {
+                Refl.Err("windowrelease: could not queue retry: " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
         // Resolver used by the host assertion (assert 7): returns every type that matches the
-        // bridge signature across all loaded assemblies. Internal so reflection can invoke it.
-        internal static Type[] FindBridges()
+        // bridge signature across all loaded assemblies, plus how many assemblies were scanned.
+        // Internal so reflection can invoke it.
+        internal static List<Type> ResolveCandidates(out int scannedAssemblies)
         {
             Assembly[] asms = GetAssemblies();
+            scannedAssemblies = asms.Length;
             List<Type> candidates = new List<Type>();
             for (int i = 0; i < asms.Length; i++)
             {
@@ -242,6 +315,13 @@ namespace AgentTouchFix
                 for (int j = 0; j < types.Length; j++)
                     if (MatchesBridge(types[j])) candidates.Add(types[j]);
             }
+            return candidates;
+        }
+
+        internal static Type[] FindBridges()
+        {
+            int scanned;
+            List<Type> candidates = ResolveCandidates(out scanned);
             return candidates.ToArray();
         }
 

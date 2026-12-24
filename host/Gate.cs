@@ -715,7 +715,9 @@ namespace Host
 
         // ---------------------------------------------------------------- assert 7
 
-        // 1.31.2: the windowrelease bridge must resolve by signature to a type whose full name
+        // 1.31.3: the windowrelease bridge must resolve by signature via the mod's own
+        // ResolveCandidates (scanning every loaded assembly for OnButton + IsGamePointer) to a
+        // type whose full name
         // ends in WindowInputBridge (the real type on 0.0.62 is RimWorldWaylith.WindowInputBridge,
         // not RimWorld.WindowInputBridge), with OnButton(window, ref PointerEvent, bool) and
         // IsGamePointer(ref PointerEvent) -> bool. We invoke the mod's own resolver with the real
@@ -748,12 +750,12 @@ namespace Host
                     {
                         var modAsm = Assembly.LoadFrom(modPath);
                         var t = modAsm.GetType("AgentTouchFix.WindowBridgeReleasePatch");
-                        var resolver = t?.GetMethod("FindBridges", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                        var resolver = t?.GetMethod("ResolveCandidates", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
                         if (resolver != null)
                         {
-                            object result = resolver.Invoke(null, null);
-                            Type[] found = result as Type[];
-                            if (found != null && found.Length > 0)
+                            object result = resolver.Invoke(null, new object[] { 0 });
+                            List<Type> found = result as List<Type>;
+                            if (found != null && found.Count > 0)
                             {
                                 resolvedName = found[0].FullName;
                                 shapeOk = WindowBridgeShapeOk(found[0]);
@@ -761,7 +763,7 @@ namespace Host
                             }
                             else why = "resolver returned empty";
                         }
-                        else why = "FindBridges not found";
+                        else why = "ResolveCandidates not found";
                     }
                     else why = "mod dll not on disk";
                 }

@@ -10,7 +10,7 @@ Current build and verification record for the Waylith Android port (target 0.0.6
 | packageId | `sleepsheep.waylith.wtio` |
 | Project | `mod/AgentTouchFix.csproj` (legacy project filename) |
 | Assembly | `WTIOUnifiedTouchFix.dll` |
-| Version | `1.31.2` |
+| Version | `1.31.3` |
 | Target | RimWorld 1.7 / Waylith Android `0.0.62` (`com.ports1de.waylith`) |
 | License | MIT |
 
@@ -35,6 +35,24 @@ WTIOUnifiedTouchFix/Languages/{English,ChineseSimplified,Russian}/Keyed/WTIO_Uni
 ```
 
 The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/game assemblies staged into the mod.
+
+## 1.31.3 change summary
+
+- `WindowBridgeReleasePatch.ReleaseButton`: when the release carries a `Nullable<PointerButton>`
+  with no value (no specific button to release), it now falls back to releasing the primary
+  (left / 0) button via `InputSystem.QueueMouseButton(0, false, pos)` instead of returning, so a
+  null-button release can no longer leave a button stuck down. Still gated by
+  `agenttouchfix.windowrelease.off` (default on); the non-null path is unchanged.
+- `WindowBridgeReleasePatch.Install`: if the `StaticConstructorOnStartup` scan runs before Waylith
+  has loaded (zero candidates), it now registers a one-time delayed re-resolve through
+  RimWorld's `LongEventHandler.ExecuteWhenFinished` (Assembly-CSharp compile-time reference; still
+  zero UnityEngine references). The retry re-runs the same resolve+install once, logs INFO on
+  success and ERROR if it still finds nothing. No ms/frame thresholds.
+- First real interception logs one INFO line: `windowrelease hit: released button=<n> pos=<x>,<y>`
+  (logged once via a static flag). The bridge scan was extracted into
+  `internal static List<Type> ResolveCandidates(out int scannedAssemblies)`; host assert 7 now
+  invokes that resolver and asserts a non-empty result whose first type name ends in
+  `WindowInputBridge` with `OnButton` of 3 params / 3rd `bool` (no namespace-string assertion).
 
 ## 1.31.2 change summary
 
