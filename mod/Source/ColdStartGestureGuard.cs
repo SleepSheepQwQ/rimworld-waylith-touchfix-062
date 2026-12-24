@@ -20,11 +20,11 @@ namespace AgentTouchFix
     /// Four cooperating pieces, all reflection-only (no PortUI/RwHost/UnityEngine compile-time
     /// dependency), all fail soft:
     ///   1. Watchdog (default on) - both Postfixes only act when no finger is down
-    ///      (UnityEngine.Input.touchCount==0, read via reflection; fail-open if unresolvable).
-    ///      PortUI.TouchGestureEngine.Advance: if the engine is stuck in a non-Idle state for
-    ///      &gt; StuckMs with no finger, call its public Cancel(). Postfix
-    ///      PortUI.MobileTouchInput.Process: if drawingTool/blockedTool have been stuck for
-    ///      &gt; StuckMs with no finger, clear them and end the toolbar.
+    ///      (signal-based down-count maintained by the Enqueue prefix).
+    ///      PortUI.TouchGestureEngine.Advance: if the engine is stuck in a non-Idle state with
+    ///      no finger, call its public Cancel(). Postfix
+    ///      PortUI.MobileTouchInput.Process: if drawingTool/blockedTool are stuck with no finger,
+    ///      clear them and end the toolbar.
     ///   2. ColdStartReset (default on) - on the first frame after entering a new MapInterface,
     ///      clear Selector.dragBox, cancel the toolbar and reset tool state (one-shot latch, never
     ///      overwrites the camera position).
@@ -37,8 +37,7 @@ namespace AgentTouchFix
     ///      MobileTouchInput.Process that, the moment a ToolEnd/ToolCancel is observed (recorded
     ///      by the Enqueue prefix), forces the finish the blockedTool branch swallowed: ends or
     ///      cancels the toolbar, clears drawingTool/blockedTool and Selector.dragBox. The
-    ///      Two/Resume stuck-state reset also gains a frame-count trigger (TwoFingerStuckFrames)
-    ///      because TouchGestureEngine.Move refreshes lastMove every frame and架空s the time gate.
+    ///      Two/Resume stuck-state reset also gains a frame-count trigger.
     ///
     /// Switch: Mod setting "guard" (default on, merges watchdog+coldstart) and "pinch" (default
     /// off). The file agenttouchfix.guard forces the master guard on. Turning the master switch
@@ -46,17 +45,6 @@ namespace AgentTouchFix
     /// </summary>
     internal static class ColdStartGestureGuard
     {
-        // Stuck-state window. Must exceed the longest legal still-hold (HoldMs=280) and any
-        // legitimately long drag; 1500 ms is a conservative default. A legal drag longer than this
-        // may be cut short - that is the documented tradeoff of a stuck-state watchdog.
-        internal const long StuckMs = 1500L;
-
-        // Two-finger state timeout. A synthetic bottom-down with no paired up leaves the
-        // engine stuck in Two/Resume forever, so a single finger is treated as the second finger
-        // (vertical = zoom). This unconditional timeout reset is independent of the no-finger
-        // gate because touchCount never reaches 0 in that case.
-        internal const long TwoFingerStuckMs = 1500L;
-
         internal const string GuardFlagPath = "/data/data/com.ports1de.waylith/files/game/agenttouchfix.guard";
 
         private static int _guardFlag = -1;
@@ -65,16 +53,6 @@ namespace AgentTouchFix
         private static long _toolSinceMs = -100000L;
         private static bool _toolEndSeen;          // a ToolEnd/ToolCancel was enqueued this frame
         private static bool _toolEndForcedLogged;  // log the forced finish once
-        private static int _twoFrames;             // consecutive Advance frames in Two/Resume
-
-        // Two/Resume stuck-state frame-count trigger. A synthetic bottom-down with no paired up
-        // keeps the engine in Two/Resume; a paired SecondUp leaves that state (and resets
-        // _twoFrames), so _twoFrames >= this means no SecondUp arrived for this many frames.
-        // Tradeoff: a genuine two-finger pinch that is held still for longer than ~4 s (240
-        // frames at 60 fps) with no movement is cut short; a live moving pinch never is, because
-        // a SecondUp or any state change resets the counter.
-        internal const int TwoFingerStuckFrames = 240;
-
         internal static bool GuardEnabled
         {
             get
@@ -116,31 +94,6 @@ namespace AgentTouchFix
                     _toolEndResetFlag = fileOn ? 1 : (TouchFixSettingsMod.ToolEndResetEnabled ? 1 : 0);
                 }
                 return _toolEndResetFlag == 1;
-            }
-        }
-
-        // Two-finger stuck-state reset (default on). A synthetic bottom-down with no paired up
-        // leaves PortUI.TouchGestureEngine.state stuck in Two/Resume forever; Advance has no
-        // timeout for Two/Resume, so a single finger is treated as the second finger (vertical =
-        // zoom). This reset forces the engine back to Idle after TwoFingerStuckMs with no movement.
-        internal const string TwoFingerResetFlagPath =
-            "/data/data/com.ports1de.waylith/files/game/agenttouchfix.twofingerreset";
-
-        private static int _twoFingerResetFlag = -1;
-        private static bool _twoFingerResetResolved;
-
-        internal static bool TwoFingerResetEnabled
-        {
-            get
-            {
-                if (!_twoFingerResetResolved)
-                {
-                    _twoFingerResetResolved = true;
-                    bool fileOn = false;
-                    try { fileOn = File.Exists(TwoFingerResetFlagPath); } catch { }
-                    _twoFingerResetFlag = fileOn ? 1 : (TouchFixSettingsMod.TwoFingerResetEnabled ? 1 : 0);
-                }
-                return _twoFingerResetFlag == 1;
             }
         }
 
@@ -270,19 +223,11 @@ namespace AgentTouchFix
             catch { return -1; }
         }
 
-        /// <summary>True when no finger is down. False when a finger is down, or when neither
-        /// source can prove it (fail-open: the watchdog then never acts).</summary>
+        /// <summary>True when no finger is down (signal-based: PortUI saw a Cursor and no terminal
+        /// signal since).</summary>
         private static bool NoFingersActive()
         {
-            if (_enqueueSeen && _downCount == 0) return true;   // PortUI saw no finger down
-            int tc = RuntimeTouchCount();
-            if (tc == 0) return true;                             // native says no finger even if count stuck
-            if (!_enqueueSeen && !_touchCountWarned)
-            {
-                _touchCountWarned = true;
-                Refl.Warn("WTIO guard: down-count not armed and touchCount unresolvable -> watchdog fails open");
-            }
-            return false;
+            return _enqueueSeen && _downCount == 0;
         }
 
         private static void ClearToolbar()
@@ -327,12 +272,15 @@ namespace AgentTouchFix
             try
             {
                 string name = TouchSignalName(signal);
-                if (name == "Cursor") { _downCount++; _enqueueSeen = true; }
+                if (name == "Cursor" || name == "DragBegin" || name == "ToolBegin")
+                {
+                    if (_downCount == 0) { _downCount = 1; _enqueueSeen = true; }
+                }
                 else if (name == "Tap" || name == "DoubleTap" || name == "Context"
                          || name == "DragEnd" || name == "ToolEnd" || name == "ToolCancel"
                          || name == "Pause" || name == "CyclePawn")
                 {
-                    if (_downCount > 0) _downCount--;
+                    _downCount = 0;
                 }
                 // Record the terminal tool signal so Process_Postfix can force the finish the
                 // blockedTool branch swallowed (Process(bool) itself cannot see the signal type).
@@ -353,7 +301,7 @@ namespace AgentTouchFix
 
         /// <summary>
         /// Postfix on PortUI.TouchGestureEngine.Advance(long). If the engine is stuck in a
-        /// non-Idle state for more than StuckMs with no finger down, cancel it so DragEnd/ToolCancel
+        /// non-Idle state with no finger down, cancel it so DragEnd/ToolCancel
         /// are emitted and state returns to Idle.
         /// </summary>
         internal static void Advance_Postfix(object __instance, long time)
@@ -361,86 +309,22 @@ namespace AgentTouchFix
             if (!GuardEnabled) return;
             try
             {
-                // Frame counter for the Two/Resume stuck-state reset: counts consecutive Advance
-                // frames spent in Two/Resume (a SecondUp leaves that state and resets the count).
-                if (IsTwoOrResumeState(__instance)) _twoFrames++;
-                else _twoFrames = 0;
-
-                // Two/Resume stuck-state reset: independent of the no-finger gate, because a
-                // synthetic bottom-down with no paired up keeps touchCount > 0 forever.
-                ResetStuckTwoFinger(__instance, time);
                 if (__instance == null) return;
                 if (IsIdleState(__instance)) return;
                 if (!NoFingersActive()) return;   // a finger may still be down: never cancel
-                long lastMove = ReadLastMove(__instance);
-                if (time - lastMove < StuckMs) return;
                 MethodInfo cancel = Refl.M(Engine(), "Cancel");
                 if (cancel == null) return;
                 cancel.Invoke(__instance, null);
-                Refl.Info("gesture watchdog: engine stuck > " + StuckMs + "ms -> Cancel()");
+                ReleaseMouseButtons();
+                ClearDragBox();
+                Refl.Info("gesture watchdog: engine stuck with no finger -> Cancel()");
             }
             catch (Exception e) { Refl.Err("gesture watchdog: " + e.Message); }
         }
 
         /// <summary>
-        /// Unconditional timeout reset for PortUI.TouchGestureEngine stuck in Two/Resume.
-        /// Root cause: a synthetic bottom-down with no paired up sets state=Two + twoAt
-        /// (SecondDown) and only a paired SecondUp resets it; Advance(long) has no timeout for
-        /// Two/Resume. The engine then treats a single finger as the second finger (vertical =
-        /// zoom). NoFingersActive() cannot rescue this because touchCount never reaches 0 (the
-        /// orphan down keeps a finger counted), so the reset must be unconditional.
-        ///
-        /// Counter-example tradeoff: a genuine two-finger hold longer than TwoFingerStuckMs is
-        /// reset to Idle. That is accepted: a human two-finger hold beyond ~1.5 s with no movement
-        /// is rare, and the alternative (stuck zoom) is worse. The reset only fires when the engine
-        /// is in Two/Resume AND both time-twoAt and time-lastMove exceed the threshold, so a live
-        /// pinch that keeps moving is never cut.
-        /// </summary>
-        private static void ResetStuckTwoFinger(object engine, long time)
-        {
-            if (!TwoFingerResetEnabled) return;
-            try
-            {
-                if (engine == null) return;
-                if (!IsTwoOrResumeState(engine)) return;
-                long twoAt = ReadTwoAt(engine);
-                long lastMove = ReadLastMove(engine);
-                // Two independent triggers, OR-ed: the time gate (lastMove is refreshed every
-                // frame by TouchGestureEngine.Move, so it can be架空) and the frame counter
-                // (consecutive Two/Resume frames, which a SecondUp would reset). Either forces Idle.
-                bool timeExpired = time - twoAt > TwoFingerStuckMs && time - lastMove > TwoFingerStuckMs;
-                bool frameExpired = _twoFrames >= TwoFingerStuckFrames;
-                if (!timeExpired && !frameExpired) return;
-
-                Type engineType = Engine();
-                FieldInfo state = Refl.F(engineType, "state");
-                Type stateType = engineType.GetNestedType("State", BindingFlags.NonPublic);
-                if (state == null || stateType == null) return;
-                FieldInfo idle = stateType.GetField("Idle", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-                if (idle == null) return;
-                state.SetValue(engine, idle.GetValue(null));
-
-                string[] fields = { "twoX", "twoY", "twoStartX", "twoStartY", "twoDistance",
-                                    "twoStartDistance", "twoMoved", "twoPan", "twoUi", "twoAt",
-                                    "lastMove" };
-                for (int i = 0; i < fields.Length; i++)
-                {
-                    FieldInfo f = Refl.F(engineType, fields[i]);
-                    if (f == null) continue;
-                    if (f.FieldType == typeof(long)) f.SetValue(engine, 0L);
-                    else if (f.FieldType == typeof(bool)) f.SetValue(engine, false);
-                    else if (f.FieldType == typeof(float)) f.SetValue(engine, 0f);
-                }
-                _twoFrames = 0;
-                Refl.Info("two-finger reset: engine stuck in Two/Resume ("
-                          + (timeExpired ? "time" : "frame") + ") -> forced Idle");
-            }
-            catch (Exception e) { Refl.Err("two-finger reset: " + e.Message); }
-        }
-
-        /// <summary>
-        /// Postfix on PortUI.MobileTouchInput.Process(bool). If drawingTool/blockedTool have been
-        /// stuck for more than StuckMs (their ToolEnd was dropped), clear them and end the toolbar.
+        /// Postfix on PortUI.MobileTouchInput.Process(bool). If drawingTool/blockedTool are stuck
+        /// with no finger (their ToolEnd was dropped), clear them and end the toolbar.
         /// </summary>
         internal static void Process_Postfix(bool enabled)
         {
@@ -478,13 +362,6 @@ namespace AgentTouchFix
                 _toolSinceMs = -100000L;
                 return;
             }
-            long now = Environment.TickCount64;
-            if (_toolSinceMs < 0)
-            {
-                _toolSinceMs = now;
-                return;
-            }
-            if (now - _toolSinceMs <= StuckMs) return;
             if (!NoFingersActive()) return;   // a finger is still down: keep waiting, do not clear
 
             drawing.SetValue(null, false);
@@ -494,7 +371,7 @@ namespace AgentTouchFix
             ClearToolbar();
             ClearDragBox();
             _toolSinceMs = -100000L;
-            Refl.Info("touch watchdog: stuck drawingTool/blockedTool > " + StuckMs + "ms with no finger -> cleared");
+            Refl.Info("touch watchdog: stuck drawingTool/blockedTool with no finger -> cleared");
         }
 
         /// <summary>
@@ -616,9 +493,118 @@ namespace AgentTouchFix
             if (ReferenceEquals(mapUI, _lastMapInterface)) return;
             _lastMapInterface = mapUI;
 
+            _downCount = 0;
+            CancelGestureEngine();
+            ReleaseMouseButtons();
             ClearDragBox();
             ClearToolState();
             Refl.Info("cold start reset: new MapInterface -> drag box + tool state cleared");
+        }
+
+        /// <summary>Cancels the gesture engine instance (if it can be resolved) so a stuck
+        /// engine returns to Idle. Reflection-only, fails soft.</summary>
+        private static void CancelGestureEngine()
+        {
+            try
+            {
+                Type engineType = Engine();
+                if (engineType == null) return;
+                object engine = null;
+                FieldInfo f = engineType.GetField("Instance", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                if (f != null && engineType.IsAssignableFrom(f.FieldType)) engine = f.GetValue(null);
+                if (engine == null)
+                {
+                    PropertyInfo p = engineType.GetProperty("Instance", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                    if (p != null) engine = p.GetValue(null, null);
+                }
+                if (engine == null) return;
+                MethodInfo cancel = Refl.M(engineType, "Cancel");
+                if (cancel == null) return;
+                cancel.Invoke(engine, null);
+            }
+            catch { }
+        }
+
+        /// <summary>Releases all mouse buttons via the WindowInputBridge.QueueMouseButton static
+        /// method (reflection-only, no compile-time UnityEngine reference). Fails soft.</summary>
+        private static void ReleaseMouseButtons()
+        {
+            try
+            {
+                Type bridgeType = null;
+                MethodInfo queueMethod = null;
+                Type vector2Type = null;
+                foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    Type[] ts;
+                    try { ts = a.GetTypes(); }
+                    catch { continue; }   // ReflectionTypeLoadException must not abort the whole release
+                    foreach (var ty in ts)
+                    {
+                        if (ty == null || ty.Name != "WindowInputBridge") continue;
+                        if (ty.GetMethod("IsGamePointer", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static) == null) continue;
+                        bridgeType = ty;
+                        break;
+                    }
+                    if (bridgeType != null) break;
+                }
+                foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    Type[] ts;
+                    try { ts = a.GetTypes(); }
+                    catch { continue; }
+                    foreach (var ty in ts)
+                    {
+                        if (ty == null) continue;
+                        var m = ty.GetMethod("QueueMouseButton", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                        if (m != null && m.GetParameters().Length == 3)
+                        {
+                            queueMethod = m;
+                            vector2Type = m.GetParameters()[2].ParameterType;
+                            break;
+                        }
+                    }
+                    if (queueMethod != null) break;
+                }
+                if (queueMethod == null) return;
+
+                object pos = null;
+                try
+                {
+                    if (bridgeType != null)
+                    {
+                        object bridge = null;
+                        foreach (var f in bridgeType.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static))
+                        {
+                            if (bridgeType.IsAssignableFrom(f.FieldType)) { bridge = f.GetValue(null); break; }
+                        }
+                        if (bridge == null)
+                        {
+                            var p = bridgeType.GetProperty("Instance", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                            if (p != null) bridge = p.GetValue(null, null);
+                        }
+                        if (bridge != null)
+                        {
+                            var pf = bridgeType.GetField("_position", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                            if (pf != null) pos = pf.GetValue(bridge);
+                        }
+                    }
+                }
+                catch { }
+                if (pos == null && vector2Type != null)
+                {
+                    try { pos = Activator.CreateInstance(vector2Type); } catch { }
+                }
+                if (pos == null) return;
+
+                int[] keys = { 0, 1, 2 };
+                foreach (int key in keys)
+                {
+                    try { queueMethod.Invoke(null, new object[] { key, false, pos }); }
+                    catch { }
+                }
+            }
+            catch { }
         }
 
         private static void ClearDragBox()

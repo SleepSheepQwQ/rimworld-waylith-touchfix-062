@@ -53,6 +53,7 @@ namespace Host
             fail += CheckGuardRegistrations();
             fail += CheckNoUnityEngineRef();
             fail += CheckWindowBridgeRelease();
+            fail += CheckColdStartStructure();
 
             if (forceFail)
             {
@@ -72,6 +73,7 @@ namespace Host
                               + " assert5=" + Status(LastRegOk) + "(registrations)"
                               + " assert6=" + Status(LastNoUnityOk) + "(no-UnityEngine)"
                               + " assert7=" + Status(LastWindowBridgeOk) + "(window-bridge)"
+                              + " assert9=" + Status(LastColdStartOk) + "(cold-start-structure)"
                               + " selftest=" + (selfBroken == 0 ? "PASS" : "BROKEN"));
             Console.WriteLine(fail == 0 ? "RESULT: PASS" : "RESULT: FAIL (" + fail + " failing assertion(s))");
             return fail == 0 ? 0 : 1;
@@ -85,6 +87,7 @@ namespace Host
         static bool LastRegOk;
         static bool LastNoUnityOk;
         static bool LastWindowBridgeOk;
+        static bool LastColdStartOk;
 
         // ---------------------------------------------------------------- self test
 
@@ -848,15 +851,79 @@ namespace Host
             return ps[2].StartsWith("bool", StringComparison.Ordinal);
         }
 
-        static bool IsGamePointerShapeOkSig(string sig)
+
+        // ---------------------------------------------------------------- assert 9
+
+        // 1.32.0: same-pipeline empty-pointer cancel + cold-start engine/mouse reset; the time
+        // constants (StuckMs / TwoFingerStuckMs / TwoFingerStuckFrames) are gone. Structural only:
+        // reads the mod assembly metadata, no game runtime.
+        static int CheckColdStartStructure()
         {
-            if (sig == null) return false;
-            int open = sig.IndexOf('('); int close = sig.LastIndexOf(')');
-            if (open < 0 || close < 0 || open >= close) return false;
-            string body = sig.Substring(open + 1, close - open - 1);
-            string[] ps = body.Split(new[] { ", " }, StringSplitOptions.None);
-            if (ps.Length != 1) return false;
-            return ps[0].StartsWith("ref ", StringComparison.Ordinal);
+            Console.WriteLine();
+            Console.WriteLine("=== ASSERT 9 (hard): ColdStartGestureGuard structure (engine/mouse reset, no time constants) ===");
+            int bad = 0;
+            Module mod = null;
+            foreach (var m in Mods) if (m.Name == "WTIOUnifiedTouchFix") { mod = m; break; }
+            if (mod == null)
+            {
+                Console.WriteLine("  [FAIL] WTIOUnifiedTouchFix assembly not loaded (host must build the mod)");
+                LastColdStartOk = false;
+                return bad + 1;
+            }
+
+            bool hasType = ModuleHasType(mod, "AgentTouchFix.ColdStartGestureGuard");
+            Console.WriteLine("  " + (hasType ? "[PASS]" : "[FAIL]") + " type AgentTouchFix.ColdStartGestureGuard");
+            if (!hasType) { bad++; LastColdStartOk = false; return bad; }
+
+            bool hasRelease = HasMethodAccess(mod, "AgentTouchFix.ColdStartGestureGuard", "ReleaseMouseButtons",
+                MethodAttributes.Private | MethodAttributes.Static);
+            Console.WriteLine("  " + (hasRelease ? "[PASS]" : "[FAIL]") + " private static method ReleaseMouseButtons");
+            if (!hasRelease) bad++;
+
+            bool hasResetTest = HasMethodAccess(mod, "AgentTouchFix.ColdStartGestureGuard", "ResetForTest",
+                MethodAttributes.Assembly | MethodAttributes.Static);
+            bool hasColdStart = HasMethodAccess(mod, "AgentTouchFix.ColdStartGestureGuard", "ColdStartReset",
+                MethodAttributes.Private | MethodAttributes.Static);
+            if (hasResetTest)
+            {
+                Console.WriteLine("  [PASS] internal static method ResetForTest");
+            }
+            else if (hasColdStart)
+            {
+                Console.WriteLine("  [PASS] ColdStartReset present (ResetForTest absent, cold-start reset exists)");
+            }
+            else
+            {
+                Console.WriteLine("  [FAIL] neither internal static ResetForTest nor ColdStartReset found");
+                bad++;
+            }
+
+            string[] gone = { "StuckMs", "TwoFingerStuckMs", "TwoFingerStuckFrames" };
+            foreach (var f in gone)
+            {
+                bool present = HasField(mod, "AgentTouchFix.ColdStartGestureGuard", f);
+                Console.WriteLine("  " + (present ? "[FAIL]" : "[PASS]") + " field " + f + " absent");
+                if (present) bad++;
+            }
+
+            LastColdStartOk = bad == 0;
+            return bad;
+        }
+
+        static bool HasMethodAccess(Module m, string typeFullName, string methodName, MethodAttributes expect)
+        {
+            foreach (var th in m.Md.TypeDefinitions)
+            {
+                if (typeFullName != null && m.TypeName(th) != typeFullName) continue;
+                var td = m.Md.GetTypeDefinition(th);
+                foreach (var h in td.GetMethods())
+                {
+                    var md = m.Md.GetMethodDefinition(h);
+                    if (m.Md.GetString(md.Name) != methodName) continue;
+                    return (md.Attributes & expect) == expect;
+                }
+            }
+            return false;
         }
     }
 }

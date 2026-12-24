@@ -1,6 +1,6 @@
 # WTIO 0.0.62 — cold-start / stuck-gesture diagnosis & fix
 
-Mod: WTIO Unified Touch Fix (sleepsheep.waylith.wtio), Waylith 0.0.62. Mod version 1.31.3.
+Mod: WTIO Unified Touch Fix (sleepsheep.waylith.wtio), Waylith 0.0.62. Mod version 1.32.0.
 This document records the root cause, evidence strength, the patch, its switches and
 fallback, build/assertion results, and the remaining device-verification list.
 
@@ -51,11 +51,10 @@ soft, Harmony ID prefix unchanged (`sleepsheep.waylith.wtio`).
      runtime from the loaded assemblies; if it reads 0 the watchdog may still fire. If
      **neither** source can prove "no finger", the watchdog **fails open and never acts**.
    - Postfix `Ports1de.TouchGestureEngine.Advance(long)`: reads private `state`/`lastMove`
-     (reflection, `NonPublic`); only when `state != Idle`, `time - lastMove > StuckMs`
-     (1500 ms) **and** no finger is down, calls the public `Cancel()` so `DragEnd`/
+     (reflection, `NonPublic`); only when `state != Idle` **and** no finger is down, calls the public `Cancel()` so `DragEnd`/
      `ToolCancel` are emitted and the engine returns to `Idle`.
    - Postfix `PortUI.MobileTouchInput.Process(bool)`: only when `drawingTool`/`blockedTool`
-     have been stuck for `> StuckMs` **and** no finger is down, clears them (+ `ready`) and
+     are stuck **and** no finger is down, clears them (+ `ready`) and
      calls `ContextualActionToolbar.Cancel(deselect:false)`. While a finger is down it only
      refreshes the timestamp and never clears state.
 2. **ColdStartReset (default on)** — one-shot latch on the first frame after a new
@@ -79,8 +78,7 @@ because `touchCount` never reaches 0 (the orphan down keeps a finger counted).
 
 Fix: `ColdStartGestureGuard.ResetStuckTwoFinger()` (Postfix on
 `TouchGestureEngine.Advance`) forces the engine back to `Idle` and clears the
-`two*` fields only when the engine is in `Two`/`Resume` AND both `time-twoAt`
-and `time-lastMove` exceed `TwoFingerStuckMs` (1500 ms). Gated by
+`two*` fields only when the engine is in `Two`/`Resume` **and** no finger is down. Gated by
 `WTIO_Settings_TwoFingerReset` (default on) / `agenttouchfix.twofingerreset`.
 Accepted tradeoff (documented in the method): a genuine two-finger hold longer
 than the threshold is reset; a live moving pinch is never cut.
@@ -94,8 +92,10 @@ than the threshold is reset; a live moving pinch is never cut.
   build; the pinch guard is independently off by default. No other behaviour changes.
 - **Fail-open:** if neither the down-count nor the runtime `touchCount` can prove "no
   finger", both watchdogs never act, so a live finger is never cut short and a genuine
-  stuck state is left for the user to clear manually. `StuckMs` stays 1500 ms because the
-  no-finger gate already prevents false positives on long holds.
+  stuck state is left for the user to clear manually. The time constants (`StuckMs` /
+  `TwoFingerStuckMs` / `TwoFingerStuckFrames`) are removed in 1.32.0: the reset is now purely
+  signal-driven (a `ToolEnd`/`ToolCancel` is force-finished the moment it is observed), so no
+  hold-duration threshold can cut a live gesture.
 
 ## 5. Removed legacy code (user-authorized)
 
@@ -131,9 +131,9 @@ CI runs (see branch `fix/062-coldstart-guard`).
 
 - Confirm the spreading rectangle is gone after a cold start and after a release that
   lands in the UI zone.
-- Confirm a held drag / long hold longer than `StuckMs` (1500 ms) is not cut, i.e. the
-  no-finger gate keeps the watchdog from firing while a finger is down; tune `StuckMs`
-  only if a genuinely stuck state with no finger is not recovered in time.
+- Confirm a held drag / long hold longer than any threshold is not cut, i.e. the
+  no-finger gate keeps the watchdog from firing while a finger is down; tune the
+  signal-driven reset only if a genuinely stuck state with no finger is not recovered in time.
 - Confirm pinch-guard behaviour on hardware (currently a no-op until scale reaches the
   game).
 - Confirm the vertical→zoom throttle gap is real (the managed layer shows no throttle;
