@@ -61,6 +61,7 @@ namespace Host
             fail += CheckCameraWheel();
             fail += CheckColdStartStructure();
             fail += CheckSelectorDrag();
+            fail += CheckLiveGuardSettings();
 
             if (forceFail)
             {
@@ -83,6 +84,7 @@ namespace Host
                               + " assert8=" + Status(LastCameraWheelOk) + "(camera-wheel)"
                               + " assert9=" + Status(LastColdStartOk) + "(cold-start-structure)"
                               + " assert10=" + Status(LastSelectorDragOk) + "(selector-drag)"
+                              + " assert11=" + Status(LastLiveGuardOk) + "(live-guard)"
                               + " selftest=" + (selfBroken == 0 ? "PASS" : "BROKEN"));
             Console.WriteLine(fail == 0 ? "RESULT: PASS" : "RESULT: FAIL (" + fail + " failing assertion(s))");
             return fail == 0 ? 0 : 1;
@@ -99,6 +101,7 @@ namespace Host
         static bool LastCameraWheelOk;
         static bool LastColdStartOk;
         static bool LastSelectorDragOk;
+        static bool LastLiveGuardOk;
 
         // ---------------------------------------------------------------- self test
 
@@ -1029,6 +1032,88 @@ namespace Host
                     MouseInput.ResetAllInput();
                 }
                 LastSelectorDragOk = true;
+                return 0;
+            }
+            catch (Exception error)
+            {
+                Console.WriteLine("  [FAIL] " + error);
+                return 1;
+            }
+        }
+
+        static int CheckLiveGuardSettings()
+        {
+            Console.WriteLine("=== ASSERT 11 (hard): live gesture switches and terminal signal ownership ===");
+            LastLiveGuardOk = false;
+            try
+            {
+                const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
+                Assembly mod = Assembly.LoadFrom(Mods.Single(m => m.Name == "WTIOUnifiedTouchFix").File);
+                var settings = mod.GetType("AgentTouchFix.TouchFixSettingsMod", true).GetField("settings", flags);
+                var guard = mod.GetType("AgentTouchFix.ColdStartGestureGuard", true);
+                var master = guard.GetProperty("GuardEnabled", flags);
+                var reset = guard.GetProperty("ToolEndResetEnabled", flags);
+                var enqueue = guard.GetMethod("Enqueue_Prefix", flags).CreateDelegate<Func<int, float, float, bool>>();
+                var released = guard.GetMethod("NoFingersActive", flags).CreateDelegate<Func<bool>>();
+                var pending = guard.GetField("_toolEndSeen", flags);
+                var signal = Assembly.LoadFrom(Mods.Single(m => m.Name == "PortUI").File)
+                    .GetType("Ports1de.TouchSignal", true);
+                var fields = new[] { "_downCount", "_enqueueSeen", "_toolEndSeen" }
+                    .Select(name => guard.GetField(name, flags)).Append(settings).ToArray();
+                var original = fields.Select(field => field.GetValue(null)).ToArray();
+                var options = Activator.CreateInstance(settings.FieldType);
+
+                void Expect(string scenario, bool ok)
+                {
+                    if (!ok) throw new InvalidOperationException(scenario);
+                    Console.WriteLine("  [PASS] " + scenario);
+                }
+                void Switch(bool guardOn, bool resetOn)
+                {
+                    settings.FieldType.GetField("guardEnabled").SetValue(options, guardOn);
+                    settings.FieldType.GetField("toolEndResetEnabled").SetValue(options, resetOn);
+                    Expect($"live guard={guardOn}, tool reset={resetOn}",
+                        (bool)master.GetValue(null) == guardOn && (bool)reset.GetValue(null) == resetOn);
+                }
+                void Send(string name)
+                {
+                    int id = Convert.ToInt32(Enum.Parse(signal, name));
+                    if (!enqueue(id, 20f, 30f)) throw new InvalidOperationException("Suppressed " + name);
+                }
+
+                try
+                {
+                    settings.SetValue(null, options);
+                    Expect("default guard on, tool reset off", (bool)master.GetValue(null) && !(bool)reset.GetValue(null));
+                    Switch(false, false);
+                    Send("ToolBegin");
+                    Send("ToolEnd");
+                    Expect("both off ignore the gesture", !released() && !(bool)pending.GetValue(null));
+                    Switch(false, true);
+                    Send("ToolBegin");
+                    Expect("independent reset preserves hold", !released());
+                    Send("ToolEnd");
+                    Expect("independent reset receives release", released() && (bool)pending.GetValue(null));
+                    Send("ToolBegin");
+                    Expect("new tool supersedes previous end in same batch", !released() && !(bool)pending.GetValue(null));
+                    Send("ToolCancel");
+                    Expect("tool cancellation recorded", released() && (bool)pending.GetValue(null));
+                    Send("Cursor");
+                    Expect("new cursor supersedes cancellation", !released() && !(bool)pending.GetValue(null));
+                    Switch(true, true);
+                    Switch(true, false);
+                    Send("ToolEnd");
+                    Expect("master tracks release without forcing tool finish", released() && !(bool)pending.GetValue(null));
+                    Switch(false, false);
+                    Send("Cursor");
+                    Switch(true, false);
+                    Expect("disabled interval invalidates old release", !released());
+                }
+                finally
+                {
+                    for (int i = 0; i < fields.Length; i++) fields[i].SetValue(null, original[i]);
+                }
+                LastLiveGuardOk = true;
                 return 0;
             }
             catch (Exception error)
