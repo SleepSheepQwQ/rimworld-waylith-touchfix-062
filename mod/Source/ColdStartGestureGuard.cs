@@ -17,14 +17,9 @@ namespace AgentTouchFix
     /// selection rectangle recomputes from the fixed anchor every frame and "spreads" with the
     /// pointer.
     ///
-    /// Four cooperating pieces, all reflection-only (no PortUI/RwHost/UnityEngine compile-time
-    /// dependency), all fail soft:
-    ///   1. Watchdog (default on) - both Postfixes only act when no finger is down
-    ///      (signal-based down-count maintained by the Enqueue prefix).
-    ///      PortUI.TouchGestureEngine.Advance: if the engine is stuck in a non-Idle state with
-    ///      no finger, call its public Cancel(). Postfix
-    ///      PortUI.MobileTouchInput.Process: if drawingTool/blockedTool are stuck with no finger,
-    ///      clear them and end the toolbar.
+    /// Four cooperating pieces:
+    ///   1. Watchdog (default on) - after MobileTouchInput.Process, clear stuck tool state
+    ///      only when the Enqueue prefix has seen a start followed by a terminal signal.
     ///   2. ColdStartReset (default on) - on the first frame after entering a new MapInterface,
     ///      clear Selector.dragBox, cancel the toolbar and reset tool state (one-shot latch, never
     ///      overwrites the camera position).
@@ -33,43 +28,28 @@ namespace AgentTouchFix
     ///      (twoAt&lt;=0). The managed layer does not currently consume scale for zoom (see
     ///      pinch-evidence.md), so this guard is installed only when the switch is on and is a
     ///      verified no-op on today's build until device confirmation.
-    ///   4. ToolEnd force-finish (default on, independent switch) - a Postfix on
-    ///      MobileTouchInput.Process that, the moment a ToolEnd/ToolCancel is observed (recorded
-    ///      by the Enqueue prefix), forces the finish the blockedTool branch swallowed: ends or
-    ///      cancels the toolbar, clears drawingTool/blockedTool and Selector.dragBox. The
-    ///      Two/Resume stuck-state reset also gains a frame-count trigger.
+    ///   4. ToolEnd force-finish (default off, independent switch) - only while a ToolEnd
+    ///      or ToolCancel has not been superseded by a new gesture in the same batch.
     ///
     /// Switch: Mod setting "guard" (default on, merges watchdog+coldstart) and "pinch" (default
-    /// off). The file agenttouchfix.guard forces the master guard on. Turning the master switch
-    /// off makes the mod byte-for-byte equivalent to the unguarded behaviour.
+    /// off). The file agenttouchfix.guard forces the master guard on.
     /// </summary>
     internal static class ColdStartGestureGuard
     {
         internal const string GuardFlagPath = "/data/data/com.ports1de.waylith/files/game/agenttouchfix.guard";
 
-        private static int _guardFlag = -1;
-        private static bool _guardResolved;
+        // Only the startup files are fixed for this process. The settings can load late
+        // and the player can change either switch without restarting.
+        private static readonly bool GuardForced = File.Exists(GuardFlagPath);
+        private static readonly bool ToolEndResetForced = File.Exists(ToolEndResetFlagPath);
         private static object _lastMapInterface;
         private static bool _toolEndSeen;          // a ToolEnd/ToolCancel was enqueued this frame
         private static bool _toolEndForcedLogged;  // log the forced finish once
-        internal static bool GuardEnabled
-        {
-            get
-            {
-                if (!_guardResolved)
-                {
-                    _guardResolved = true;
-                    bool fileOn = false;
-                    try { fileOn = File.Exists(GuardFlagPath); } catch { }
-                    _guardFlag = fileOn ? 1 : (TouchFixSettingsMod.GuardEnabled ? 1 : 0);
-                }
-                return _guardFlag == 1;
-            }
-        }
+        internal static bool GuardEnabled => GuardForced || TouchFixSettingsMod.GuardEnabled;
 
         internal static bool PinchGuardEnabled => TouchFixSettingsMod.PinchGuardEnabled;
 
-        // ToolEnd release reset (default on, independent of the master guard switch). A release that
+        // ToolEnd release reset (default off, independent of the master guard switch). A release that
         // lands in the UI strip is swallowed by the blockedTool branch of MobileTouchInput.Process
         // (it clears blockedTool and continues, never reaching the branch that resets drawingTool),
         // so drawingTool stays true and Selector.dragBox recomputes every frame. This reset clears the
@@ -78,23 +58,7 @@ namespace AgentTouchFix
         internal const string ToolEndResetFlagPath =
             "/data/data/com.ports1de.waylith/files/game/agenttouchfix.toolendreset";
 
-        private static int _toolEndResetFlag = -1;
-        private static bool _toolEndResetResolved;
-
-        internal static bool ToolEndResetEnabled
-        {
-            get
-            {
-                if (!_toolEndResetResolved)
-                {
-                    _toolEndResetResolved = true;
-                    bool fileOn = false;
-                    try { fileOn = File.Exists(ToolEndResetFlagPath); } catch { }
-                    _toolEndResetFlag = fileOn ? 1 : (TouchFixSettingsMod.ToolEndResetEnabled ? 1 : 0);
-                }
-                return _toolEndResetFlag == 1;
-            }
-        }
+        internal static bool ToolEndResetEnabled => ToolEndResetForced || TouchFixSettingsMod.ToolEndResetEnabled;
 
         // ---------------------------------------------------------------- helpers
 
@@ -164,10 +128,7 @@ namespace AgentTouchFix
 
         // ---------------------------------------------------------------- finger presence
 
-        // Primary source: a down-count maintained by this mod from the very signals PortUI
-        // enqueues (Enqueue prefix). Cursor is a finger going down; the terminal signals
-        // (Tap/DoubleTap/Context/DragEnd/ToolEnd/ToolCancel/Pause/CyclePawn) are fingers going
-        // up. This is provable and assertable: it is exactly what PortUI actually saw.
+        // A gesture latch from PortUI signals, not a physical finger count.
         private static int _downCount;
         private static bool _enqueueSeen;   // only trust _downCount once a Cursor was observed
 
@@ -177,6 +138,13 @@ namespace AgentTouchFix
         private static bool NoFingersActive()
         {
             return _enqueueSeen && _downCount == 0;
+        }
+
+        private static void ForgetGesture()
+        {
+            _downCount = 0;
+            _enqueueSeen = false;
+            _toolEndSeen = false;
         }
 
         private static void ClearToolbar()
@@ -217,13 +185,22 @@ namespace AgentTouchFix
         /// </summary>
         internal static bool Enqueue_Prefix(int signal, float x, float y)
         {
-            if (!GuardEnabled) return true;
+            bool reset = ToolEndResetEnabled;
+            if (!GuardEnabled && !reset)
+            {
+                ForgetGesture();
+                return true;
+            }
             try
             {
                 string name = TouchSignalName(signal);
                 if (name == "Cursor" || name == "DragBegin" || name == "ToolBegin")
                 {
-                    if (_downCount == 0) { _downCount = 1; _enqueueSeen = true; }
+                    // Several gestures can queue before one Process. An older end
+                    // must never finish the gesture that just took its place.
+                    _toolEndSeen = false;
+                    _downCount = 1;
+                    _enqueueSeen = true;
                 }
                 else if (name == "Tap" || name == "DoubleTap" || name == "Context"
                          || name == "DragEnd" || name == "ToolEnd" || name == "ToolCancel"
@@ -233,7 +210,7 @@ namespace AgentTouchFix
                 }
                 // Record the terminal tool signal so Process_Postfix can force the finish the
                 // blockedTool branch swallowed (Process(bool) itself cannot see the signal type).
-                if (name == "ToolEnd" || name == "ToolCancel") _toolEndSeen = true;
+                if (name == "ToolEnd" || name == "ToolCancel") _toolEndSeen = reset;
             }
             catch { }
             return true;
@@ -254,11 +231,10 @@ namespace AgentTouchFix
         {
             try
             {
-                if (GuardEnabled)
-                {
-                    WatchdogToolState();
-                    ColdStartReset();
-                }
+                bool guard = GuardEnabled;
+                if (!guard && !ToolEndResetEnabled) ForgetGesture();
+                if (guard) WatchdogToolState();
+                ColdStartReset(guard);
                 // Independent of the master guard switch: the tool-end release reset has its own
                 // on/off switch (WTIO_Settings_ToolEndReset / agenttouchfix.toolendreset).
                 ResetStuckToolOnRelease();
@@ -295,7 +271,7 @@ namespace AgentTouchFix
         }
 
         /// <summary>
-        /// Immediate reset of the stuck drawing-tool state (the complement of the 1500 ms watchdog).
+        /// Independent, signal-driven reset of the stuck drawing-tool state.
         /// Root cause: MobileTouchInput.Process clears blockedTool and continues when a ToolEnd lands
         /// in the UI strip, so it never reaches the branch that resets drawingTool; the routing layer
         /// then keeps synthesising a held left button and Selector.dragBox recomputes from its fixed
@@ -311,8 +287,6 @@ namespace AgentTouchFix
         ///    (i.e. a ToolEnd was swallowed while blocked, or dropped by an absorbing window /
         ///    a full queue) does it clear the state - exactly the End path (:248-256) that native
         ///    skipped.
-        ///  * Two-finger edge case: if a second finger is still down, NoFingersActive() stays false
-        ///    and the first finger's drag is preserved; the reset only fires once every finger is up.
         /// </summary>
         private static void ResetStuckToolOnRelease()
         {
@@ -342,8 +316,8 @@ namespace AgentTouchFix
         /// <summary>
         /// Immediate, signal-driven finish of a tool gesture whose ToolEnd/ToolCancel was swallowed
         /// by the blockedTool branch of MobileTouchInput.Process. Unlike ResetStuckToolOnRelease
-        /// (time-based, gated on no finger being down), this fires the moment the terminal signal
-        /// is observed, because ToolEnd/ToolCancel is by definition a finger-up signal. It always
+        /// (gated on observed start and release), this handles an explicit terminal signal
+        /// unless a new gesture has already started. It always
         /// performs the three things that actually clear the stuck state: end/cancel the toolbar
         /// (End() while its tool is still Active, else Cancel()), clear drawingTool/blockedTool,
         /// and clear Selector.dragBox.active.
@@ -402,7 +376,7 @@ namespace AgentTouchFix
         /// equivalent of MapInterface.Notify_SwitchedMap's reset: clear Selector.dragBox, cancel
         /// the toolbar and reset tool state. The camera position is deliberately left untouched.
         /// </summary>
-        private static void ColdStartReset()
+        private static void ColdStartReset(bool enabled)
         {
             object mapUI = Find.MapUI;
             if (mapUI == null)
@@ -412,8 +386,10 @@ namespace AgentTouchFix
             }
             if (ReferenceEquals(mapUI, _lastMapInterface)) return;
             _lastMapInterface = mapUI;
+            // Observe map changes even while off: enabling mid-map is not a cold start.
+            if (!enabled) return;
 
-            _downCount = 0;
+            ForgetGesture();
             CancelGestureEngine();
             ReleaseMouseButtons();
             ClearDragBox();

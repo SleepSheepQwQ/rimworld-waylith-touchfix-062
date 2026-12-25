@@ -463,7 +463,7 @@ namespace AgentTouchFix
             try
             {
                 var box = __instance?.selector?.dragBox;
-                if (box?.active != true || !TouchFixSettingsMod.GuardEnabled
+                if (box?.active != true || !ColdStartGestureGuard.GuardEnabled
                     || UnityEngine.Event.current?.rawType != EventType.Repaint
                     || Input.GetMouseButton(0) || Input.GetMouseButtonDown(0) || Input.GetMouseButtonUp(0)) return;
 

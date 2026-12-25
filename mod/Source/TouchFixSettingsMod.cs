@@ -79,7 +79,7 @@ namespace AgentTouchFix
         internal static bool PickFixEnabled => settings == null || settings.pickFixEnabled;
         internal static bool GuardEnabled => settings == null || settings.guardEnabled;
         internal static bool PinchGuardEnabled => settings != null && settings.pinchGuardEnabled;
-        internal static bool ToolEndResetEnabled => settings == null || settings.toolEndResetEnabled;
+        internal static bool ToolEndResetEnabled => settings != null && settings.toolEndResetEnabled;
         internal static bool TwoFingerResetEnabled => settings == null || settings.twoFingerResetEnabled;
         internal static bool DiagnosticLoggingEnabled => settings != null && settings.diagnosticLoggingEnabled;
         public TouchFixSettingsMod(ModContentPack content) : base(content) { settings = GetSettings<TouchFixSettings>(); }
