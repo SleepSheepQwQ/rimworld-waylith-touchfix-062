@@ -865,13 +865,15 @@ namespace Host
 
         // ---------------------------------------------------------------- assert 9
 
-        // 1.32.0: same-pipeline empty-pointer cancel + cold-start engine/mouse reset; the time
-        // constants (StuckMs / TwoFingerStuckMs / TwoFingerStuckFrames) are gone. Structural only:
-        // reads the mod assembly metadata, no game runtime.
+        // 1.33.0: symmetric button release (raise->lower) + cold-start reset; the per-frame
+        // watchdog is dropped. Structural only: reads the mod assembly metadata, no game runtime.
+        // ColdStartGestureGuard must no longer carry the time constants or the watchdog hooks, and
+        // WindowBridgeReleasePatch must carry the Raised[] bookkeeping plus the QueueMouseButton
+        // release path.
         static int CheckColdStartStructure()
         {
             Console.WriteLine();
-            Console.WriteLine("=== ASSERT 9 (hard): ColdStartGestureGuard structure (engine/mouse reset, no time constants) ===");
+            Console.WriteLine("=== ASSERT 9 (hard): ColdStartGestureGuard structure (engine/mouse reset, no time constants) + WindowBridgeReleasePatch release path ===");
             int bad = 0;
             Module mod = null;
             foreach (var m in Mods) if (m.Name == "WTIOUnifiedTouchFix") { mod = m; break; }
@@ -909,16 +911,75 @@ namespace Host
                 bad++;
             }
 
-            string[] gone = { "StuckMs", "TwoFingerStuckMs", "TwoFingerStuckFrames" };
-            foreach (var f in gone)
+            string[] goneFields = { "StuckMs", "TwoFingerStuckMs", "TwoFingerStuckFrames" };
+            foreach (var f in goneFields)
             {
                 bool present = HasField(mod, "AgentTouchFix.ColdStartGestureGuard", f);
                 Console.WriteLine("  " + (present ? "[FAIL]" : "[PASS]") + " field " + f + " absent");
                 if (present) bad++;
             }
 
+            string[] goneMethods = { "Advance_Postfix", "ResetStuckTwoFinger" };
+            foreach (var mname in goneMethods)
+            {
+                bool present = HasMethod(mod, "AgentTouchFix.ColdStartGestureGuard", mname);
+                Console.WriteLine("  " + (present ? "[FAIL]" : "[PASS]") + " method " + mname + " absent");
+                if (present) bad++;
+            }
+
+            bool hasRaised = HasStaticFieldContaining(mod, "AgentTouchFix.WindowBridgeReleasePatch", "Raised");
+            Console.WriteLine("  " + (hasRaised ? "[PASS]" : "[FAIL]") + " static field AgentTouchFix.WindowBridgeReleasePatch.*Raised*");
+            if (!hasRaised) bad++;
+
+            bool hasQueue = TypeMentions(mod, "AgentTouchFix.WindowBridgeReleasePatch", "QueueMouseButton");
+            Console.WriteLine("  " + (hasQueue ? "[PASS]" : "[FAIL]") + " WindowBridgeReleasePatch mentions QueueMouseButton");
+            if (!hasQueue) bad++;
+
             LastColdStartOk = bad == 0;
             return bad;
+        }
+
+        static bool HasStaticFieldContaining(Module m, string typeFullName, string part)
+        {
+            foreach (var th in m.Md.TypeDefinitions)
+            {
+                if (typeFullName != null && m.TypeName(th) != typeFullName) continue;
+                var td = m.Md.GetTypeDefinition(th);
+                foreach (var fh in td.GetFields())
+                {
+                    string nm = m.Md.GetString(m.Md.GetFieldDefinition(fh).Name);
+                    if (nm.Contains(part)) return true;
+                }
+            }
+            return false;
+        }
+
+        // True if any method of the type references the given name: either a compile-time
+        // MemberReference named `token` whose parent is the type, or a user string `token`
+        // loaded in the type's bodies (covers reflection-only invocation).
+        static bool TypeMentions(Module m, string typeFullName, string token)
+        {
+            foreach (var h in Meta.Methods(m, typeFullName, null))
+            {
+                if (!Meta.TryBody(m, h, out var il, out _)) continue;
+                for (int i = 0; i + 4 < il.Length; i++)
+                {
+                    if (il[i] == 0x72) // ldstr
+                    {
+                        int t = il[i + 1] | (il[i + 2] << 8) | (il[i + 3] << 16) | (il[i + 4] << 24);
+                        string s = m.UserString(t);
+                        if (s != null && s.Contains(token)) return true;
+                        i += 4;
+                    }
+                }
+            }
+            foreach (var mrh in m.Md.MemberReferences)
+            {
+                var mr = m.Md.GetMemberReference(mrh);
+                if (m.Md.GetString(mr.Name) != token) continue;
+                if (m.ParentName(mr.Parent) == typeFullName) return true;
+            }
+            return false;
         }
 
         static bool HasMethodAccess(Module m, string typeFullName, string methodName, MethodAttributes expect)

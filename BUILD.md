@@ -10,7 +10,7 @@ Current build and verification record for the Waylith Android port (target 0.0.6
 | packageId | `sleepsheep.waylith.wtio` |
 | Project | `mod/AgentTouchFix.csproj` (legacy project filename) |
 | Assembly | `WTIOUnifiedTouchFix.dll` |
-| Version | `1.32.0` |
+| Version | `1.33.0` |
 | Target | RimWorld 1.7 / Waylith Android `0.0.62` (`com.ports1de.waylith`) |
 | License | MIT |
 
@@ -36,7 +36,7 @@ WTIOUnifiedTouchFix/Languages/{English,ChineseSimplified,Russian}/Keyed/WTIO_Uni
 
 The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/game assemblies staged into the mod.
 
-## 1.32.0 change summary
+## 1.33.0 change summary
 
 - `ColdStartGestureGuard` drops the time-based watchdog constants (`StuckMs`,
   `TwoFingerStuckMs`, `TwoFingerStuckFrames`): the stuck-state reset is now purely
@@ -49,7 +49,9 @@ The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/
   so a held left click left over from a swallowed release is cleared on cold start.
 - host assert 9 (structural): the mod assembly contains `AgentTouchFix.ColdStartGestureGuard`
   with the private static `ReleaseMouseButtons` (falling back to `ColdStartReset`) reset methods,
-  and no `StuckMs`/`TwoFingerStuckMs`/`TwoFingerStuckFrames` fields remain.
+  and no `StuckMs`/`TwoFingerStuckMs`/`TwoFingerStuckFrames` fields nor `Advance_Postfix`/
+  `ResetStuckTwoFinger` methods remain; `AgentTouchFix.WindowBridgeReleasePatch` carries a
+  static field whose name contains `Raised` and mentions `QueueMouseButton`.
 
 ## 1.31.3 change summary
 

@@ -1,6 +1,6 @@
 # WTIO 0.0.62 — cold-start / stuck-gesture diagnosis & fix
 
-Mod: WTIO Unified Touch Fix (sleepsheep.waylith.wtio), Waylith 0.0.62. Mod version 1.32.0.
+Mod: WTIO Unified Touch Fix (sleepsheep.waylith.wtio), Waylith 0.0.62. Mod version 1.33.0.
 This document records the root cause, evidence strength, the patch, its switches and
 fallback, build/assertion results, and the remaining device-verification list.
 
@@ -93,7 +93,7 @@ than the threshold is reset; a live moving pinch is never cut.
 - **Fail-open:** if neither the down-count nor the runtime `touchCount` can prove "no
   finger", both watchdogs never act, so a live finger is never cut short and a genuine
   stuck state is left for the user to clear manually. The time constants (`StuckMs` /
-  `TwoFingerStuckMs` / `TwoFingerStuckFrames`) are removed in 1.32.0: the reset is now purely
+  `TwoFingerStuckMs` / `TwoFingerStuckFrames`) are removed in 1.33.0: the reset is now purely
   signal-driven (a `ToolEnd`/`ToolCancel` is force-finished the moment it is observed), so no
   hold-duration threshold can cut a live gesture.
 
