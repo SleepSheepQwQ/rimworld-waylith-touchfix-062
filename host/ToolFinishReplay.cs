@@ -1,47 +1,27 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using HarmonyLib;
+using System.Runtime.Loader;
 
 namespace Host
 {
-    // Run the two packaged hooks. Stand in for the current map and the toolbar's
-    // selection, and count calls at the actual 0.0.62 toolbar entry points.
+    // Keep the real PortUI in the default context. Only the second copy of the
+    // packaged mod resolves the toolbar probe; all other game types are shared.
     static class ToolFinishReplay
     {
         const BindingFlags Static = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
-        static RimWorld.MapInterface map;
-        static bool active;
-        static int ends, cancels;
-        static bool deselected;
-        static FieldInfo released;
-
-        static bool Map(ref RimWorld.MapInterface __result) { __result = map; return false; }
-        static bool Selector(ref RimWorld.Selector __result) { __result = map.selector; return false; }
-        static bool Active(ref bool __result) { __result = active; return false; }
-        static bool End()
-        {
-            ends++;
-            if (active) released.SetValue(null, true);
-            return false;
-        }
-        static bool Cancel(bool __0)
-        {
-            cancels++;
-            deselected |= __0;
-            active = false;
-            released.SetValue(null, false);
-            return false;
-        }
 
         public static bool Run(string modPath, string portPath)
         {
             Console.WriteLine("=== ASSERT 12 (hard): post-Process toolbar calls ===");
+            var context = new AssemblyLoadContext("toolbar-replay", isCollectible: true);
             try
             {
-                var mod = Assembly.LoadFrom(modPath);
                 var port = Assembly.LoadFrom(portPath);
+                var probe = context.LoadFromAssemblyPath(Path.Combine(AppContext.BaseDirectory, "probe", "PortUI.dll"));
+                var mod = context.LoadFromAssemblyPath(modPath);
                 var guard = mod.GetType("AgentTouchFix.ColdStartGestureGuard", true);
                 var settings = mod.GetType("AgentTouchFix.TouchFixSettingsMod", true).GetField("settings", Static);
                 var options = Activator.CreateInstance(settings.FieldType);
@@ -49,27 +29,39 @@ namespace Host
                 var process = guard.GetMethod("Process_Postfix", Static).CreateDelegate<Action<bool>>();
                 var signal = port.GetType("Ports1de.TouchSignal", true);
                 var input = port.GetType("PortUI.MobileTouchInput", true);
-                var toolbar = port.GetType("PortUI.ContextualActionToolbar", true);
+                var real = port.GetType("PortUI.ContextualActionToolbar", true);
+                var toolbar = probe.GetType(real.FullName, true);
+                if (real.GetProperty("Active", Static)?.PropertyType != typeof(bool)
+                    || real.GetField("released", Static)?.FieldType != typeof(bool)
+                    || real.GetMethod("End", Static, null, Type.EmptyTypes, null)?.ReturnType != typeof(void)
+                    || real.GetMethod("Cancel", Static, null, new[] { typeof(bool) }, null)?.ReturnType != typeof(void))
+                    throw new MissingMemberException("PortUI toolbar contract changed");
+                var resolve = mod.GetType("AgentTouchFix.Refl", true).GetMethod("TPrefer", Static);
+                foreach (var type in new[] { input, signal, toolbar })
+                    if (resolve.Invoke(null, new object[] { "PortUI", type.FullName }) != type)
+                        throw new InvalidOperationException("Wrong assembly for " + type);
                 var drawing = input.GetField("drawingTool", Static);
                 var blocked = input.GetField("blockedTool", Static);
                 var ready = input.GetField("ready", Static);
                 var target = input.GetField("nativeTarget", Static);
-                released = toolbar.GetField("released", Static);
+                var released = toolbar.GetField("released", Static);
+                var active = toolbar.GetProperty("Active", Static);
+                var ends = toolbar.GetField("ends", Static);
+                var cancels = toolbar.GetField("cancels", Static);
+                var deselected = toolbar.GetField("deselected", Static);
                 var lastMap = guard.GetField("_lastMapInterface", Static);
-                var fields = guard.GetFields(Static).Where(f => !f.IsInitOnly && !f.IsLiteral)
-                    .Concat(new[] { settings, drawing, blocked, ready, target, released }).ToArray();
+                var rootField = typeof(Verse.Current).GetField("rootInt", Static);
+                var fields = new[] { rootField, drawing, blocked, ready, target };
                 var original = fields.Select(f => f.GetValue(null)).ToArray();
-                map = (RimWorld.MapInterface)RuntimeHelpers.GetUninitializedObject(typeof(RimWorld.MapInterface));
+                var root = RuntimeHelpers.GetUninitializedObject(typeof(Verse.Root_Play));
+                var ui = RuntimeHelpers.GetUninitializedObject(typeof(RimWorld.UIRoot_Play));
+                var map = (RimWorld.MapInterface)RuntimeHelpers.GetUninitializedObject(typeof(RimWorld.MapInterface));
                 map.selector = (RimWorld.Selector)RuntimeHelpers.GetUninitializedObject(typeof(RimWorld.Selector));
                 var box = map.selector.dragBox = new RimWorld.DragBox();
-                var harmony = new Harmony("wtio.host.toolbar-replay");
+                const BindingFlags instance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+                typeof(Verse.Root).GetField("uiRoot", instance).SetValue(root, ui);
+                ui.GetType().GetField("mapUI", instance).SetValue(ui, map);
 
-                void Hook(Type type, string name, string prefix, params Type[] args)
-                {
-                    MethodInfo method = type.GetMethod(name, Static, null, args, null)
-                        ?? throw new MissingMethodException(type.FullName, name);
-                    harmony.Patch(method, prefix: new HarmonyMethod(typeof(ToolFinishReplay).GetMethod(prefix, Static)));
-                }
                 void Switch(bool master, bool reset)
                 {
                     settings.FieldType.GetField("guardEnabled").SetValue(options, master);
@@ -86,10 +78,11 @@ namespace Host
                     ready.SetValue(null, true);
                     target.SetValue(null, false);
                     released.SetValue(null, finished);
-                    active = selected;
+                    active.SetValue(null, selected);
                     box.active = stuck;
-                    ends = cancels = 0;
-                    deselected = false;
+                    ends.SetValue(null, 0);
+                    cancels.SetValue(null, 0);
+                    deselected.SetValue(null, false);
                 }
                 void Send(params string[] names)
                 {
@@ -97,11 +90,12 @@ namespace Host
                         if (!enqueue(Convert.ToInt32(Enum.Parse(signal, name)), 10f, 20f))
                             throw new InvalidOperationException("Suppressed " + name);
                 }
-                bool Calls(int end, int cancel) => ends == end && cancels == cancel && !deselected;
+                bool Calls(int end, int cancel) => (int)ends.GetValue(null) == end
+                    && (int)cancels.GetValue(null) == cancel && !(bool)deselected.GetValue(null);
                 void Expect(string label, int end, int cancel, bool held = false, bool available = false)
                 {
                     process(true);
-                    string result = $"{label}: End={ends} Cancel={cancels} drawing={drawing.GetValue(null)}"
+                    string result = $"{label}: End={ends.GetValue(null)} Cancel={cancels.GetValue(null)} drawing={drawing.GetValue(null)}"
                         + $" blocked={blocked.GetValue(null)} ready={ready.GetValue(null)} box={box.active}";
                     if (!Calls(end, cancel) || (bool)drawing.GetValue(null) != held || (bool)blocked.GetValue(null)
                         || (bool)ready.GetValue(null) != available || box.active != held)
@@ -110,11 +104,9 @@ namespace Host
                 }
                 try
                 {
-                    Hook(typeof(Verse.Find), "get_MapUI", nameof(Map));
-                    Hook(typeof(Verse.Find), "get_Selector", nameof(Selector));
-                    Hook(toolbar, "get_Active", nameof(Active));
-                    Hook(toolbar, "End", nameof(End));
-                    Hook(toolbar, "Cancel", nameof(Cancel), typeof(bool));
+                    rootField.SetValue(null, root);
+                    if (!ReferenceEquals(Verse.Find.MapUI, map) || !ReferenceEquals(Verse.Find.Selector.dragBox, box))
+                        throw new InvalidOperationException("Wrong map or selector");
                     settings.SetValue(null, options);
 
                     Start(false, true, stuck: false);
@@ -167,9 +159,7 @@ namespace Host
                 }
                 finally
                 {
-                    harmony.UnpatchAll(harmony.Id);
                     for (int i = 0; i < fields.Length; i++) fields[i].SetValue(null, original[i]);
-                    map = null;
                 }
             }
             catch (Exception error)
@@ -177,6 +167,7 @@ namespace Host
                 Console.WriteLine("  [FAIL] " + error);
                 return false;
             }
+            finally { context.Unload(); }
         }
     }
 }

@@ -8,9 +8,8 @@
     <RootNamespace>Host</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="0Harmony">
-      <HintPath>$(MSBuildThisFileDirectory)../dlls/0.0.62/0Harmony.dll</HintPath>
-    </Reference>
+    <Compile Remove="Probe/**/*.cs" />
+    <ProjectReference Include="Probe/PortUI.csproj" ReferenceOutputAssembly="false" />
     <Reference Include="Assembly-CSharp">
       <HintPath>$(MSBuildThisFileDirectory)../dlls/0.0.62/Assembly-CSharp.dll</HintPath>
     </Reference>
@@ -21,4 +20,8 @@
       <HintPath>$(MSBuildThisFileDirectory)../dlls/0.0.62/Waylith.Windowing.dll</HintPath>
     </Reference>
   </ItemGroup>
+  <Target Name="StageProbe" AfterTargets="Build">
+    <Copy SourceFiles="Probe/bin/$(Configuration)/$(TargetFramework)/PortUI.dll"
+          DestinationFolder="$(OutDir)probe" />
+  </Target>
 </Project>
