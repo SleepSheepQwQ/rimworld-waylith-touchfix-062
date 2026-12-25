@@ -10,7 +10,7 @@ Current build and verification record for the Waylith Android port (target 0.0.6
 | packageId | `sleepsheep.waylith.wtio` |
 | Project | `mod/AgentTouchFix.csproj` (legacy project filename) |
 | Assembly | `WTIOUnifiedTouchFix.dll` |
-| Version | `1.31.1` |
+| Version | `1.31.2` |
 | Target | RimWorld 1.7 / Waylith Android `0.0.62` (`com.ports1de.waylith`) |
 | License | MIT |
 
@@ -35,6 +35,19 @@ WTIOUnifiedTouchFix/Languages/{English,ChineseSimplified,Russian}/Keyed/WTIO_Uni
 ```
 
 The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/game assemblies staged into the mod.
+
+## 1.31.2 change summary
+
+- `WindowBridgeReleasePatch.cs` now resolves the bridge type by METHOD SIGNATURE only, never by a
+  hardcoded namespace/type name: it scans every loaded assembly for a type that has an
+  `OnButton(window, ref PointerEvent, bool)` AND an `IsGamePointer(ref PointerEvent) -> bool`.
+  The shipped 1.31.1 looked for `RimWorld.WindowInputBridge`, but the real type on 0.0.62 is
+  `RimWorldWaylith.WindowInputBridge` (same `RimWorld.dll`, different namespace), so the patch was
+  skipped as "patch methods missing". On a hit it logs the type full name + method signature +
+  parameter types; on multiple hits it prefers the one whose `OnButton` param[1] element type name
+  ends in `PointerEvent`, and if still ambiguous it installs every candidate. A miss now logs
+  `ERROR` with the assembly count and candidate count instead of `WARN`. Switch unchanged:
+  `agenttouchfix.windowrelease.off` (default on).
 
 ## 1.31.1 change summary
 

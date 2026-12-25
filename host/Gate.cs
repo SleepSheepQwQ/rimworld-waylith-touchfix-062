@@ -52,6 +52,7 @@ namespace Host
             fail += CheckGuardTargets();
             fail += CheckGuardRegistrations();
             fail += CheckNoUnityEngineRef();
+            fail += CheckWindowBridgeRelease();
 
             if (forceFail)
             {
@@ -70,6 +71,7 @@ namespace Host
                               + " assert4=" + Status(LastGuardOk) + "(targets)"
                               + " assert5=" + Status(LastRegOk) + "(registrations)"
                               + " assert6=" + Status(LastNoUnityOk) + "(no-UnityEngine)"
+                              + " assert7=" + Status(LastWindowBridgeOk) + "(window-bridge)"
                               + " selftest=" + (selfBroken == 0 ? "PASS" : "BROKEN"));
             Console.WriteLine(fail == 0 ? "RESULT: PASS" : "RESULT: FAIL (" + fail + " failing assertion(s))");
             return fail == 0 ? 0 : 1;
@@ -82,6 +84,7 @@ namespace Host
         static bool LastGuardOk;
         static bool LastRegOk;
         static bool LastNoUnityOk;
+        static bool LastWindowBridgeOk;
 
         // ---------------------------------------------------------------- self test
 
@@ -708,6 +711,143 @@ namespace Host
             }
             LastNoUnityOk = bad == 0;
             return bad;
+        }
+
+        // ---------------------------------------------------------------- assert 7
+
+        // 1.31.2: the windowrelease bridge must resolve by signature to a type whose full name
+        // ends in WindowInputBridge (the real type on 0.0.62 is RimWorldWaylith.WindowInputBridge,
+        // not RimWorld.WindowInputBridge), with OnButton(window, ref PointerEvent, bool) and
+        // IsGamePointer(ref PointerEvent) -> bool. We invoke the mod's own resolver with the real
+        // assemblies loaded; if that cannot load we fall back to a metadata-only scan of
+        // RimWorld.dll + Waylith.dll.
+        static int CheckWindowBridgeRelease()
+        {
+            Console.WriteLine();
+            Console.WriteLine("=== ASSERT 7 (hard): WindowInputBridge resolution (RimWorld.dll + Waylith.dll) ===");
+            int bad = 0;
+
+            string resolvedName = null;
+            bool shapeOk = false;
+            string why = "not resolved";
+
+            try
+            {
+                Module mod = null;
+                foreach (var m in Mods) if (m.Name == "WTIOUnifiedTouchFix") { mod = m; break; }
+                if (mod != null)
+                {
+                    string dir = System.IO.Path.GetDirectoryName(mod.File);
+                    foreach (var dep in new[] { "RimWorld.dll", "Waylith.dll", "PortUI.dll", "Assembly-CSharp.dll", "UnityStubs.dll", "0Harmony.dll" })
+                    {
+                        string p = Path.Combine(dir, dep);
+                        if (File.Exists(p)) { try { Assembly.LoadFrom(p); } catch { } }
+                    }
+                    string modPath = Path.Combine(dir, "WTIOUnifiedTouchFix.dll");
+                    if (File.Exists(modPath))
+                    {
+                        var modAsm = Assembly.LoadFrom(modPath);
+                        var t = modAsm.GetType("AgentTouchFix.WindowBridgeReleasePatch");
+                        var resolver = t?.GetMethod("FindBridges", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                        if (resolver != null)
+                        {
+                            object result = resolver.Invoke(null, null);
+                            Type[] found = result as Type[];
+                            if (found != null && found.Length > 0)
+                            {
+                                resolvedName = found[0].FullName;
+                                shapeOk = WindowBridgeShapeOk(found[0]);
+                                why = shapeOk ? "resolved+shape-ok" : "resolved but shape mismatch";
+                            }
+                            else why = "resolver returned empty";
+                        }
+                        else why = "FindBridges not found";
+                    }
+                    else why = "mod dll not on disk";
+                }
+                else why = "mod assembly not loaded";
+            }
+            catch (Exception e) { why = "invoke threw: " + e.GetType().Name; }
+
+            if (resolvedName != null)
+            {
+                bool nameOk = resolvedName.EndsWith("WindowInputBridge", StringComparison.Ordinal);
+                Console.WriteLine("  resolver -> " + resolvedName + " (name-ok=" + nameOk + ", " + why + ")");
+                if (!nameOk) { bad++; Console.WriteLine("  [FAIL] resolved type full name does not end in WindowInputBridge: " + resolvedName); }
+                if (!shapeOk) { bad++; Console.WriteLine("  [FAIL] OnButton/IsGamePointer shape wrong on " + resolvedName); }
+                LastWindowBridgeOk = (bad == 0);
+                return bad;
+            }
+
+            Console.WriteLine("  resolver unavailable (" + why + "); falling back to metadata scan");
+            bool metaFound = false;
+            foreach (var m in Mods)
+            {
+                if (m.Name != "RimWorld" && m.Name != "Waylith") continue;
+                foreach (var th in m.Md.TypeDefinitions)
+                {
+                    string full = m.TypeName(th);
+                    if (!full.EndsWith("WindowInputBridge", StringComparison.Ordinal)) continue;
+                    bool onButtonOk = false; string onButtonSig = null;
+                    foreach (var h in Meta.Methods(m, full, "OnButton"))
+                    {
+                        onButtonSig = m.MethodSignature(h);
+                        onButtonOk = OnButtonShapeOkSig(onButtonSig);
+                        if (onButtonOk) break;
+                    }
+                    bool igpOk = false;
+                    foreach (var h in Meta.Methods(m, full, "IsGamePointer"))
+                    {
+                        if (IsGamePointerShapeOkSig(m.MethodSignature(h))) { igpOk = true; break; }
+                    }
+                    Console.WriteLine("  candidate " + full + " onButton=" + onButtonSig + " isGamePointer=" + igpOk);
+                    if (onButtonOk && igpOk) { metaFound = true; resolvedName = full; break; }
+                }
+                if (metaFound) break;
+            }
+            if (!metaFound) { bad++; Console.WriteLine("  [FAIL] no WindowInputBridge type with OnButton+IsGamePointer shape found in RimWorld.dll/Waylith.dll"); }
+            LastWindowBridgeOk = (bad == 0);
+            return bad;
+        }
+
+        static bool WindowBridgeShapeOk(Type t)
+        {
+            var onButton = t.GetMethod("OnButton", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
+            if (onButton == null) return false;
+            var p = onButton.GetParameters();
+            if (p.Length != 3) return false;
+            if (p[2].ParameterType != typeof(bool)) return false;
+            if (!p[1].ParameterType.IsByRef) return false;
+            var igp = t.GetMethod("IsGamePointer", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
+            if (igp == null) return false;
+            var ip = igp.GetParameters();
+            if (ip.Length != 1) return false;
+            if (!ip[0].ParameterType.IsByRef) return false;
+            if (igp.ReturnType != typeof(bool)) return false;
+            return true;
+        }
+
+        static bool OnButtonShapeOkSig(string sig)
+        {
+            if (sig == null) return false;
+            int open = sig.IndexOf('('); int close = sig.LastIndexOf(')');
+            if (open < 0 || close < 0 || open >= close) return false;
+            string body = sig.Substring(open + 1, close - open - 1);
+            string[] ps = body.Split(new[] { ", " }, StringSplitOptions.None);
+            if (ps.Length != 3) return false;
+            if (!ps[1].StartsWith("ref ", StringComparison.Ordinal)) return false;
+            return ps[2].StartsWith("bool", StringComparison.Ordinal);
+        }
+
+        static bool IsGamePointerShapeOkSig(string sig)
+        {
+            if (sig == null) return false;
+            int open = sig.IndexOf('('); int close = sig.LastIndexOf(')');
+            if (open < 0 || close < 0 || open >= close) return false;
+            string body = sig.Substring(open + 1, close - open - 1);
+            string[] ps = body.Split(new[] { ", " }, StringSplitOptions.None);
+            if (ps.Length != 1) return false;
+            return ps[0].StartsWith("ref ", StringComparison.Ordinal);
         }
     }
 }

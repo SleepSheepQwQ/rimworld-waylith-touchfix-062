@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using HarmonyLib;
@@ -6,7 +7,7 @@ using HarmonyLib;
 namespace AgentTouchFix
 {
     /// <summary>
-    /// 1.31.1: single-point root fix for the "left click stuck until restart" bug, now aimed at the
+    /// 1.31.2: single-point root fix for the "left click stuck until restart" bug, now aimed at the
     /// correct class: RimWorld's own WindowInputBridge.OnButton(window, in PointerEvent, bool).
     ///
     /// Root cause (verified against the decompiled RimWorld bridge): OnButton guards every RELEASE
@@ -26,28 +27,32 @@ namespace AgentTouchFix
     /// "only forward primary" filtering.
     ///
     /// Reflection-only (no Waylith/UnityEngine compile-time dependency), fail soft. The bridge type is
-    /// located at runtime by method signature (OnButton with 3 params, 3rd bool, 2nd byref) inside the
-    /// RimWorld assembly - no hardcoded namespace. Switch: agenttouchfix.windowrelease.off (default on).
+    /// located at runtime by METHOD SIGNATURE only (never by namespace/type name): a type that has an
+    /// instance-or-static OnButton(window, ref PointerEvent, bool) AND an IsGamePointer(ref PointerEvent)
+    /// returning bool. All loaded assemblies are scanned; on a hit we log the type full name, the
+    /// method signature and the parameter types. Multiple hits prefer the one whose OnButton param[1]
+    /// element type name ends in "PointerEvent"; if still ambiguous every candidate is installed.
+    /// Switch: agenttouchfix.windowrelease.off (default on).
     /// </summary>
     internal static class WindowBridgeReleasePatch
     {
         internal const string FlagPath = "/data/data/com.ports1de.waylith/files/game/agenttouchfix.windowrelease";
 
+        private sealed class BridgeContext
+        {
+            public Type Bridge;
+            public Type PointerEvent;
+            public FieldInfo ButtonField;
+            public FieldInfo PositionField;
+            public FieldInfo KindField;
+            public FieldInfo PrimaryField;
+            public Delegate IsGamePointer;
+        }
+
+        private static readonly List<BridgeContext> Contexts = new List<BridgeContext>();
+        private static MethodInfo _queueMouseButton;   // InputSystem.QueueMouseButton(int,bool,Vector2) - shared
         private static bool _resolved;
         private static bool _enabled = true;   // default on
-
-        // Resolved runtime handles (null until Install resolves them).
-        private static Type _bridge;           // RimWorld WindowInputBridge (carries OnButton)
-        private static Type _pointerEvent;      // PointerEvent (the `in` param type)
-        private static MethodInfo _onButton;    // WindowInputBridge.OnButton(window, in PointerEvent, bool)
-        private static FieldInfo _buttonField;  // PointerEvent.Button (Nullable<PointerButton>)
-        private static FieldInfo _positionField; // WindowInputBridge._position (UnityEngine.Vector2)
-        private static Delegate _isGamePointer; // Func<PointerEvent, bool> -> bridge.IsGamePointer
-        private static Type _inputSystem;      // UnityEngine.InputSystem.InputSystem
-        private static MethodInfo _queueMouseButton; // InputSystem.QueueMouseButton(int,bool,Vector2)
-        private static FieldInfo _kindField;    // PointerEvent.Kind (fallback only)
-        private static FieldInfo _primaryField; // PointerEvent.IsPrimary (fallback only)
-        private static bool _warned;
 
         internal static bool Enabled
         {
@@ -65,44 +70,87 @@ namespace AgentTouchFix
             if (!Enabled) { Refl.Info("windowrelease off"); return; }
             try
             {
-                _bridge = FindBridge();
-                if (_bridge == null) { WarnOnce("bridge type (OnButton) not found in RimWorld"); skipped++; return; }
+                Assembly[] asms = GetAssemblies();
+                List<Type> candidates = new List<Type>();
+                for (int i = 0; i < asms.Length; i++)
+                {
+                    Type[] types = LoadableTypes(asms[i]);
+                    for (int j = 0; j < types.Length; j++)
+                        if (MatchesBridge(types[j])) candidates.Add(types[j]);
+                }
 
-                _onButton = Refl.M(_bridge, "OnButton");
-                if (_onButton == null) { WarnOnce("OnButton not found"); skipped++; return; }
-                ParameterInfo[] pb = _onButton.GetParameters();
-                if (pb.Length < 3) { WarnOnce("OnButton signature unexpected"); skipped++; return; }
-                if (pb[2].ParameterType != typeof(bool)) { WarnOnce("OnButton 3rd param not bool"); skipped++; return; }
-                Type eRef = pb[1].ParameterType;
-                _pointerEvent = eRef.IsByRef ? eRef.GetElementType() : eRef;
-                if (_pointerEvent == null) { WarnOnce("PointerEvent type unresolved"); skipped++; return; }
+                if (candidates.Count == 0)
+                {
+                    Refl.Err("windowrelease: no bridge type found (OnButton + IsGamePointer) across "
+                        + asms.Length + " assemblies, " + candidates.Count + " candidate(s)");
+                    skipped++;
+                    return;
+                }
 
-                // Reflectively bind the bridge's own private static IsGamePointer(in PointerEvent).
-                _isGamePointer = BindIsGamePointer();
+                // Multiple hits: prefer the one whose OnButton param[1] element type name ends in
+                // "PointerEvent". Still ambiguous -> install every candidate.
+                List<Type> preferred = new List<Type>();
+                for (int i = 0; i < candidates.Count; i++)
+                    if (PointerEventSuffix(candidates[i])) preferred.Add(candidates[i]);
+                List<Type> chosen = preferred.Count > 0 ? preferred : candidates;
 
-                _buttonField = FindField(_pointerEvent, "Button");
-                _positionField = FindField(_bridge, "_position");
-                _kindField = FindField(_pointerEvent, "Kind");
-                _primaryField = FindField(_pointerEvent, "IsPrimary");
+                if (chosen.Count > 1)
+                {
+                    Refl.Info("windowrelease: multiple bridge candidates, installing all: "
+                        + string.Join(", ", FullNames(chosen)));
+                }
 
-                _inputSystem = FindTypeByName("UnityEngine.InputSystem.InputSystem");
-                if (_inputSystem == null) { WarnOnce("InputSystem type not found"); skipped++; return; }
-                _queueMouseButton = FindQueueMouseButton(_inputSystem);
-                if (_queueMouseButton == null) { WarnOnce("QueueMouseButton not found"); skipped++; return; }
+                int installed = 0;
+                for (int i = 0; i < chosen.Count; i++)
+                    if (InstallOne(chosen[i], ref ok, ref skipped, ref failed)) installed++;
 
-                Bootstrap.Add("RimWorld." + _bridge.Name + ".OnButton (windowrelease)",
-                    () => Refl.M(_bridge, "OnButton"),
-                    Closed("OnButtonPrefix", _pointerEvent), null, -1, ref ok, ref skipped, ref failed);
-
-                Refl.Info("windowrelease resolved bridge=" + _bridge.FullName
-                    + " pointerEvent=" + (_pointerEvent != null ? _pointerEvent.FullName : "?")
-                    + " inputSystem=" + _inputSystem.FullName);
+                if (installed == 0) skipped++;
             }
             catch (Exception e)
             {
-                WarnOnce("install failed: " + e.GetType().Name + ": " + e.Message);
+                Refl.Err("windowrelease: install failed: " + e.GetType().Name + ": " + e.Message);
                 failed++;
             }
+        }
+
+        private static bool InstallOne(Type bridge, ref int ok, ref int skipped, ref int failed)
+        {
+            MethodInfo onButton = Refl.M(bridge, "OnButton");
+            if (onButton == null) { Refl.Err("windowrelease: OnButton missing on " + bridge.FullName); skipped++; return false; }
+            ParameterInfo[] pb = onButton.GetParameters();
+            if (pb.Length < 3) { Refl.Err("windowrelease: OnButton signature unexpected on " + bridge.FullName); skipped++; return false; }
+            if (pb[2].ParameterType != typeof(bool)) { Refl.Err("windowrelease: OnButton 3rd param not bool on " + bridge.FullName); skipped++; return false; }
+            Type eRef = pb[1].ParameterType;
+            Type pointerEvent = eRef.IsByRef ? eRef.GetElementType() : eRef;
+            if (pointerEvent == null) { Refl.Err("windowrelease: PointerEvent type unresolved on " + bridge.FullName); skipped++; return false; }
+
+            BridgeContext ctx = new BridgeContext
+            {
+                Bridge = bridge,
+                PointerEvent = pointerEvent,
+                ButtonField = FindField(pointerEvent, "Button"),
+                PositionField = FindField(bridge, "_position"),
+                KindField = FindField(pointerEvent, "Kind"),
+                PrimaryField = FindField(pointerEvent, "IsPrimary"),
+                IsGamePointer = BindIsGamePointer(bridge, pointerEvent),
+            };
+
+            Type inputSystem = FindTypeByName("UnityEngine.InputSystem.InputSystem");
+            if (inputSystem == null) { Refl.Err("windowrelease: InputSystem type not found"); skipped++; return false; }
+            if (_queueMouseButton == null) _queueMouseButton = FindQueueMouseButton(inputSystem);
+            if (_queueMouseButton == null) { Refl.Err("windowrelease: QueueMouseButton not found"); skipped++; return false; }
+
+            Bootstrap.Add("windowrelease " + bridge.FullName + ".OnButton",
+                () => Refl.M(bridge, "OnButton"),
+                Closed("OnButtonPrefix", pointerEvent), null, -1, ref ok, ref skipped, ref failed);
+
+            Contexts.Add(ctx);
+
+            Refl.Info("windowrelease resolved bridge=" + bridge.FullName
+                + " pointerEvent=" + pointerEvent.FullName
+                + " onButton=" + DescribeOnButton(onButton)
+                + " inputSystem=" + inputSystem.FullName);
+            return true;
         }
 
         // ---- generic patch method, closed over the live PointerEvent type ----
@@ -113,56 +161,67 @@ namespace AgentTouchFix
             try
             {
                 if (pressed) return true;   // press: native handles it, including IsGamePointer filtering.
-                if (IsGamePointer(e)) return true;   // game-pointer release: native handles it normally.
+                BridgeContext ctx = ContextFor(__instance);
+                if (ctx == null) return true;
+                if (IsGamePointer(ctx, e)) return true;   // game-pointer release: native handles it normally.
 
                 // Non-game-pointer release: the native guard would drop it. Feed the release straight
                 // into InputSystem.QueueMouseButton so no mouse button can stay stuck down.
-                ReleaseButton(__instance, e);
+                ReleaseButton(ctx, __instance, e);
                 return false;
             }
-            catch (Exception ex) { WarnOnce("release: " + ex.GetType().Name); return true; }
+            catch (Exception ex) { Refl.Err("windowrelease release: " + ex.GetType().Name + ": " + ex.Message); return true; }
         }
 
         // ---- reflective helpers ----
 
-        private static bool IsGamePointer(object e)
+        private static BridgeContext ContextFor(object instance)
         {
-            if (_isGamePointer != null)
+            if (instance == null) return null;
+            Type t = instance.GetType();
+            for (int i = 0; i < Contexts.Count; i++)
+                if (Contexts[i].Bridge == t) return Contexts[i];
+            return null;
+        }
+
+        private static bool IsGamePointer(BridgeContext ctx, object e)
+        {
+            if (ctx.IsGamePointer != null)
             {
                 try
                 {
-                    object r = _isGamePointer.DynamicInvoke(e);
+                    object r = ctx.IsGamePointer.DynamicInvoke(e);
                     return r is bool b && b;
                 }
                 catch { /* fall through to field mirror below */ }
             }
             // Mirror WindowInputBridge.IsGamePointer: Kind != 1 -> IsPrimary; else true.
-            object kind = _kindField != null ? _kindField.GetValue(e) : null;
+            object kind = ctx.KindField != null ? ctx.KindField.GetValue(e) : null;
             if (kind != null && Convert.ToInt32(kind) != 1)
             {
-                object primary = _primaryField != null ? _primaryField.GetValue(e) : null;
+                object primary = ctx.PrimaryField != null ? ctx.PrimaryField.GetValue(e) : null;
                 return primary != null && (bool)primary;
             }
             return true;
         }
 
-        private static void ReleaseButton(object __instance, object e)
+        private static void ReleaseButton(BridgeContext ctx, object __instance, object e)
         {
-            if (_queueMouseButton == null || _buttonField == null || _positionField == null) return;
-            object btn = _buttonField.GetValue(e);   // Nullable<PointerButton>: null or boxed PointerButton
+            if (_queueMouseButton == null || ctx.ButtonField == null || ctx.PositionField == null) return;
+            object btn = ctx.ButtonField.GetValue(e);   // Nullable<PointerButton>: null or boxed PointerButton
             if (btn == null) return;                 // Nullable.GetValueOrDefault -> no button to release
             int buttonIndex = Convert.ToInt32(btn);
-            object pos = _positionField.GetValue(__instance);   // UnityEngine.Vector2
+            object pos = ctx.PositionField.GetValue(__instance);   // UnityEngine.Vector2
             _queueMouseButton.Invoke(null, new object[] { buttonIndex, false, pos });
         }
 
-        private static Delegate BindIsGamePointer()
+        private static Delegate BindIsGamePointer(Type bridge, Type pointerEvent)
         {
-            MethodInfo mi = Refl.M(_bridge, "IsGamePointer");
+            MethodInfo mi = Refl.M(bridge, "IsGamePointer");
             if (mi == null || !mi.IsStatic) return null;
             try
             {
-                Type delType = typeof(Func<,>).MakeGenericType(_pointerEvent, typeof(bool));
+                Type delType = typeof(Func<,>).MakeGenericType(pointerEvent, typeof(bool));
                 return mi.CreateDelegate(delType);
             }
             catch { return null; }
@@ -177,70 +236,107 @@ namespace AgentTouchFix
             catch { return null; }
         }
 
-        private static void WarnOnce(string m)
-        {
-            if (_warned) return;
-            _warned = true;
-            Refl.Warn("windowrelease: " + m);
-        }
+        // ---- bridge discovery (signature-only, no namespace/type-name hardcoding) ----
 
-        private static Type FindBridge()
-        {
-            // Locate the type in the RimWorld assembly by OnButton signature:
-            // 3 params, 3rd = bool, 2nd = byref (in PointerEvent). No hardcoded namespace.
-            Assembly[] asms = GetAssemblies();
-            for (int i = 0; i < asms.Length; i++)
-            {
-                if (!IsRimWorldAssembly(asms[i])) continue;
-                Type t = FindOnButton(asms[i]);
-                if (t != null) return t;
-            }
-            // Fallback: any loaded assembly (warns; RimWorld should always be present).
-            for (int i = 0; i < asms.Length; i++)
-            {
-                Type t = FindOnButton(asms[i]);
-                if (t != null) return t;
-            }
-            return null;
-        }
-
-        private static Type FindOnButton(Assembly asm)
-        {
-            Type[] types;
-            try { types = asm.GetTypes(); }
-            catch { return null; }
-            for (int i = 0; i < types.Length; i++)
-            {
-                if (MatchesOnButton(types[i])) return types[i];
-            }
-            return null;
-        }
-
-        private static bool MatchesOnButton(Type t)
+        private static bool MatchesBridge(Type t)
         {
             if (t == null) return false;
             try
             {
-                MethodInfo[] ms = t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
-                for (int i = 0; i < ms.Length; i++)
-                {
-                    MethodInfo m = ms[i];
-                    if (m.Name != "OnButton") continue;
-                    ParameterInfo[] p = m.GetParameters();
-                    if (p.Length != 3) continue;
-                    if (p[2].ParameterType != typeof(bool)) continue;
-                    if (!p[1].ParameterType.IsByRef) continue;
-                    return true;
-                }
+                if (!HasOnButton(t)) return false;
+                return HasIsGamePointer(t);
             }
             catch { }
             return false;
         }
 
-        private static bool IsRimWorldAssembly(Assembly a)
+        private static bool HasOnButton(Type t)
         {
-            string n = a.GetName().Name;
-            return n == "RimWorld" || n.StartsWith("RimWorld", StringComparison.Ordinal);
+            MethodInfo[] ms = t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
+            for (int i = 0; i < ms.Length; i++)
+            {
+                MethodInfo m = ms[i];
+                if (m.Name != "OnButton") continue;
+                ParameterInfo[] p = m.GetParameters();
+                if (p.Length != 3) continue;
+                if (p[2].ParameterType != typeof(bool)) continue;
+                if (!p[1].ParameterType.IsByRef) continue;
+                return true;
+            }
+            return false;
+        }
+
+        private static bool HasIsGamePointer(Type t)
+        {
+            MethodInfo[] ms = t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
+            for (int i = 0; i < ms.Length; i++)
+            {
+                MethodInfo m = ms[i];
+                if (m.Name != "IsGamePointer") continue;
+                ParameterInfo[] p = m.GetParameters();
+                if (p.Length != 1) continue;
+                if (!p[0].ParameterType.IsByRef) continue;
+                if (m.ReturnType != typeof(bool)) continue;
+                return true;
+            }
+            return false;
+        }
+
+        private static bool PointerEventSuffix(Type t)
+        {
+            MethodInfo onButton = FindOnButton(t);
+            if (onButton == null) return false;
+            ParameterInfo[] p = onButton.GetParameters();
+            if (p.Length < 2) return false;
+            Type eRef = p[1].ParameterType;
+            Type elem = eRef.IsByRef ? eRef.GetElementType() : eRef;
+            return elem != null && elem.Name.EndsWith("PointerEvent", StringComparison.Ordinal);
+        }
+
+        private static MethodInfo FindOnButton(Type t)
+        {
+            MethodInfo[] ms = t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
+            for (int i = 0; i < ms.Length; i++)
+                if (ms[i].Name == "OnButton") return ms[i];
+            return null;
+        }
+
+        private static string DescribeOnButton(MethodInfo m)
+        {
+            try
+            {
+                ParameterInfo[] p = m.GetParameters();
+                string[] parts = new string[p.Length];
+                for (int i = 0; i < p.Length; i++)
+                {
+                    Type pt = p[i].ParameterType;
+                    parts[i] = (pt.IsByRef ? "ref " : "") + (pt.IsByRef ? pt.GetElementType().Name : pt.Name);
+                }
+                return "OnButton(" + string.Join(", ", parts) + ")";
+            }
+            catch { return "OnButton(?)"; }
+        }
+
+        private static string[] FullNames(List<Type> types)
+        {
+            string[] names = new string[types.Count];
+            for (int i = 0; i < types.Count; i++) names[i] = types[i].FullName;
+            return names;
+        }
+
+        private static Type[] LoadableTypes(Assembly asm)
+        {
+            try { return asm.GetTypes(); }
+            catch (ReflectionTypeLoadException rtle) { return FilterNulls(rtle.Types); }
+            catch { return new Type[0]; }
+        }
+
+        private static Type[] FilterNulls(IEnumerable<Type> types)
+        {
+            List<Type> list = new List<Type>();
+            if (types == null) return list.ToArray();
+            foreach (Type t in types) if (t != null) list.Add(t);
+            return list.ToArray();
         }
 
         private static Type FindTypeByName(string fullName)
