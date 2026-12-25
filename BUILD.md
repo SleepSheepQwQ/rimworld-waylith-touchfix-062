@@ -2,6 +2,8 @@
 
 Current build and verification record for the Waylith Android port (target 0.0.62).
 
+[AI 接手请先读 HANDOFF.md](HANDOFF.md)
+
 ## Current identity
 
 | item | value |
@@ -10,7 +12,7 @@ Current build and verification record for the Waylith Android port (target 0.0.6
 | packageId | `sleepsheep.waylith.wtio` |
 | Project | `mod/AgentTouchFix.csproj` (legacy project filename) |
 | Assembly | `WTIOUnifiedTouchFix.dll` |
-| Version | `1.33.5` (candidate) |
+| Version | `1.33.6` (candidate) |
 | Target | RimWorld 1.7 / Waylith Android `0.0.62` (`com.ports1de.waylith`) |
 | License | MIT |
 

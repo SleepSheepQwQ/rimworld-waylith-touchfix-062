@@ -1,7 +1,7 @@
 
 # host — metadata checks and managed pointer replay
 
-[中文](../BUILD.md#zh-1335) · [English](../BUILD.md#en-1335) · [Русский](../BUILD.md#ru-1335)
+[Build](../BUILD.md) · [AI 交接](../HANDOFF.md)
 
 Stage the packaged `WTIOUnifiedTouchFix.dll` alongside the runtime DLLs in `dlls/0.0.62`.
 The host references `Waylith.Windowing.dll` to construct real stack-only pointer events.
@@ -27,6 +27,7 @@ show that the exit code (not the log text) is what turns the job red.
 | 8 | hard | Check camera targets and event reads, reject `Event.Use` or event setters in the prefix, then replay `AllowCameraInput` using the runtime PortUI region array. Check both wheel signs, the bar boundary, mouse mode, horizontal scroll, drag, region replacement, and opt-out. |
 | 10 | hard | Verify the map draw and selector raw-event call sites. Replay the packaged map prefix with real `InputSystem` button edges, `Event.Use()`, PortUI mode and a `DragBox`. A consumed up must leave a stale box with the guard off and clear it on an idle touch repaint with the guard on. Held drags, button-edge frames, layout and mouse mode must be untouched. |
 | 11 | hard | Change both gesture switches on the same settings instance. Invoke the packaged `Enqueue_Prefix` with the real `Ports1de.TouchSignal` values. Require independent release tracking, cancellation of a pending end on a new start, and no stale release after both switches were disabled during input. |
+| 12 | hard | [Tool finish replay](ToolFinishReplay.cs) checks the runtime toolbar ABI, invokes the packaged enqueue prefix and processing postfix, and counts calls on a [toolbar double](Probe/ContextualActionToolbar.cs) in an isolated load context. The real signal enum, input fields and `Find` getters are used with simulated post-native state. It does not run the native queue or Android UI. Never install `probe/PortUI.dll`. |
 
 Assertion 10 supplies the selector's pre/post-click state directly on uninitialized map and selector objects. It does not run `HandleMapClicks`, render an off-screen projection, or execute a UI widget. Calling `Use()` and reading `rawType` do not require the GUI-dependent `Event.type` getter.
 

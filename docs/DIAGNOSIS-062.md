@@ -2,9 +2,9 @@
 
 Mod: WTIO Unified Touch Fix (sleepsheep.waylith.wtio), Waylith 0.0.62.
 
-[中文](../BUILD.md#zh-1335) · [English](../BUILD.md#en-1335) · [Русский](../BUILD.md#ru-1335)
+[Build](../BUILD.md) · [AI 交接](../HANDOFF.md)
 
-**Historical diagnosis through 1.33.4.** See the linked 1.33.5 notes for the current
+**Historical diagnosis through 1.33.4.** See the handoff for the current
 switches and test protocol. The former `Advance_Postfix` and `ResetStuckTwoFinger`
 described below are absent (host assertion 9). PortUI signals describe gestures, not
 a physical finger count. Use a build with live settings for same-session comparisons:
