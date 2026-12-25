@@ -38,7 +38,7 @@ namespace Host
                     throw new MissingMemberException("PortUI toolbar contract changed");
                 var resolve = mod.GetType("AgentTouchFix.Refl", true).GetMethod("TPrefer", Static);
                 foreach (var type in new[] { input, signal, toolbar })
-                    if (resolve.Invoke(null, new object[] { "PortUI", type.FullName }) != type)
+                    if (!ReferenceEquals(resolve.Invoke(null, new object[] { "PortUI", type.FullName }), type))
                         throw new InvalidOperationException("Wrong assembly for " + type);
                 var drawing = input.GetField("drawingTool", Static);
                 var blocked = input.GetField("blockedTool", Static);
@@ -92,9 +92,9 @@ namespace Host
                 }
                 bool Calls(int end, int cancel) => (int)ends.GetValue(null) == end
                     && (int)cancels.GetValue(null) == cancel && !(bool)deselected.GetValue(null);
-                void Expect(string label, int end, int cancel, bool held = false, bool available = false)
+                void Expect(string label, int end, int cancel, bool held = false, bool available = false, bool enabled = true)
                 {
-                    process(true);
+                    process(enabled);
                     string result = $"{label}: End={ends.GetValue(null)} Cancel={cancels.GetValue(null)} drawing={drawing.GetValue(null)}"
                         + $" blocked={blocked.GetValue(null)} ready={ready.GetValue(null)} box={box.active}";
                     if (!Calls(end, cancel) || (bool)drawing.GetValue(null) != held || (bool)blocked.GetValue(null)
@@ -113,6 +113,12 @@ namespace Host
                     Send("ToolBegin", "ToolCancel");
                     Expect("active toolbar, swallowed cancel", 0, 1, available: true);
                     Expect("idle frame after cancel", 0, 1, available: true);
+                    Start(false, true, stuck: false);
+                    Send("ToolBegin", "ToolEnd"); // deliberately substitute End in the same fixture
+                    process(true);
+                    if (!Calls(1, 0) || Calls(0, 1))
+                        throw new InvalidOperationException("Negative control did not expose a misrouted cancel");
+                    Console.WriteLine("  [PASS] negative control: substituting ToolEnd for ToolCancel rejected");
                     Start(true, true);
                     Send("ToolBegin", "ToolCancel");
                     Expect("both switches, stuck cancel", 0, 1);
@@ -120,8 +126,6 @@ namespace Host
                     Send("ToolBegin", "ToolEnd");
                     Expect("both switches, stuck end", 1, 0);
                     Expect("idle frame after end", 1, 0);
-                    if (Calls(0, 1)) throw new InvalidOperationException("End accepted as cancellation");
-                    Console.WriteLine("  [PASS] negative control: substituting ToolEnd for ToolCancel rejected");
 
                     Start(false, true, stuck: false, finished: true);
                     Send("ToolBegin", "ToolEnd");
@@ -130,6 +134,24 @@ namespace Host
                     Send("ToolBegin", "ToolCancel");
                     Expect("already cancelled by PortUI", 0, 0, available: true);
                     Start(false, true);
+                    Send("ToolBegin", "ToolEnd");
+                    target.SetValue(null, true);
+                    Expect("native targeting prevents forced End", 0, 1);
+                    if (!(bool)target.GetValue(null)) throw new InvalidOperationException("nativeTarget lost");
+                    Start(false, true);
+                    Send("ToolBegin", "ToolEnd");
+                    Expect("disabled Process cannot force End", 0, 1, enabled: false);
+                    Start(false, true);
+                    Send("ToolBegin", "ToolEnd");
+                    blocked.SetValue(null, true);
+                    Expect("blocked tool cannot force End", 0, 1);
+                    Start(true, false);
+                    Send("ToolEnd");
+                    Expect("guard alone needs a start", 0, 0, true, true);
+                    Start(false, true);
+                    Send("ToolCancel");
+                    Expect("explicit reset recovers a cancel without start", 0, 1);
+                    Start(false, true);
                     Send("ToolBegin", "ToolCancel", "ToolEnd");
                     Expect("cancel dominates trailing end", 0, 1);
                     Start(true, true);
@@ -137,6 +159,8 @@ namespace Host
                     Expect("new tool supersedes old release", 0, 0, true, true);
                     Send("ToolCancel", "Cursor");
                     Expect("new cursor supersedes old cancel", 0, 0, true, true);
+                    Send("ToolMove", "Pan", "Wheel");
+                    Expect("movement and wheel are not releases", 0, 0, true, true);
                     Send("DragEnd");
                     Expect("non-tool terminal only cleans stuck state", 0, 1);
                     Start(true, false);
@@ -148,6 +172,11 @@ namespace Host
                     Expect("disabled before processing", 0, 0, true, true);
                     Switch(true, true);
                     Expect("no stale work on re-enable", 0, 0, true, true);
+                    Start(false, false);
+                    lastMap.SetValue(null, null);
+                    Expect("map observed while guard off", 0, 0, true, true);
+                    Switch(true, false);
+                    Expect("enabling mid-map is not a cold start", 0, 0, true, true);
                     Start(true, true);
                     Send("ToolBegin", "ToolEnd");
                     lastMap.SetValue(null, null);

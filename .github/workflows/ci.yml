@@ -116,7 +116,7 @@ jobs:
           {
             echo "### Touch replay inputs · $GITHUB_SHA"
             echo '```text'
-            sha256sum mod-artifact/WTIOUnifiedTouchFix.zip dlls/0.0.62/{WTIOUnifiedTouchFix,Waylith.Windowing,RimWorld,UnityStubs}.dll
+            sha256sum mod-artifact/WTIOUnifiedTouchFix.zip dlls/0.0.62/{WTIOUnifiedTouchFix,PortUI,Assembly-CSharp,Waylith.Windowing,RimWorld,UnityStubs}.dll
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -135,7 +135,9 @@ jobs:
           {
             echo "## host — assertions and pointer replay" >> "$GITHUB_STEP_SUMMARY"
             echo ""
-            tail -n 20 host-assertions.log >> "$GITHUB_STEP_SUMMARY"
+            echo '```text' >> "$GITHUB_STEP_SUMMARY"
+            tail -n 45 host-assertions.log >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
           } || true
 
       - name: Upload host assertions log

@@ -3,9 +3,9 @@
   <name>WTIO Unified Touch Fix</name>
   <author>SleepSheepQwQ (original AgentTouchFix; WTIO adaptation)</author>
   <packageId>sleepsheep.waylith.wtio</packageId>
-  <modVersion>1.33.5</modVersion>
+  <modVersion>1.33.6</modVersion>
   <supportedVersions>
     <li>1.7</li>
   </supportedVersions>
-  <description>Unified runtime touch fixes for RimWorld 1.7 on Waylith 0.0.62. Includes edge scrolling, cold-start reset, an experimental pinch guard (off by default), and touch UI protection against camera zoom over mobile controls. Version 1.33.5 applies the gesture guard and tool-end reset switches immediately and independently. A queued tool release no longer overrides a new gesture in the same batch. Pointer releases are tracked by window and pointer. Set agenttouchfix.windowrelease.off to disable the bridge fix. Disable original AgentTouchFix and standalone WTIO modules before use.</description>
+  <description>Unified runtime touch fixes for RimWorld 1.7 on Waylith 0.0.62. Includes edge scrolling, cold-start reset, an experimental pinch guard (off by default), and touch UI protection against camera zoom over mobile controls. Version 1.33.6 distinguishes tool cancellation from release and avoids repeated toolbar calls. The gesture guard and tool-end reset switches apply independently. Pointer releases are tracked by window and pointer. Set agenttouchfix.windowrelease.off to disable the bridge fix. Disable original AgentTouchFix and standalone WTIO modules before use.</description>
 </ModMetaData>

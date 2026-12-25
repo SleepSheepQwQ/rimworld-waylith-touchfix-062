@@ -28,8 +28,8 @@ namespace AgentTouchFix
     ///      (twoAt&lt;=0). The managed layer does not currently consume scale for zoom (see
     ///      pinch-evidence.md), so this guard is installed only when the switch is on and is a
     ///      verified no-op on today's build until device confirmation.
-    ///   4. ToolEnd force-finish (default off, independent switch) - only while a ToolEnd
-    ///      or ToolCancel has not been superseded by a new gesture in the same batch.
+    ///   4. Tool-end recovery (default off, independent switch) - distinguish release from
+    ///      cancellation and leave a completed native release alone.
     ///
     /// Switch: Mod setting "guard" (default on, merges watchdog+coldstart) and "pinch" (default
     /// off). The file agenttouchfix.guard forces the master guard on.
@@ -43,18 +43,11 @@ namespace AgentTouchFix
         private static readonly bool GuardForced = File.Exists(GuardFlagPath);
         private static readonly bool ToolEndResetForced = File.Exists(ToolEndResetFlagPath);
         private static object _lastMapInterface;
-        private static bool _toolEndSeen;          // a ToolEnd/ToolCancel was enqueued this frame
-        private static bool _toolEndForcedLogged;  // log the forced finish once
         internal static bool GuardEnabled => GuardForced || TouchFixSettingsMod.GuardEnabled;
 
         internal static bool PinchGuardEnabled => TouchFixSettingsMod.PinchGuardEnabled;
 
-        // ToolEnd release reset (default off, independent of the master guard switch). A release that
-        // lands in the UI strip is swallowed by the blockedTool branch of MobileTouchInput.Process
-        // (it clears blockedTool and continues, never reaching the branch that resets drawingTool),
-        // so drawingTool stays true and Selector.dragBox recomputes every frame. This reset clears the
-        // stuck drawing-tool state the moment we can prove no finger is down. It never dispatches a
-        // map command, so the UI barrier semantics are preserved.
+        // Independent of the guard. Neither path dispatches a map command.
         internal const string ToolEndResetFlagPath =
             "/data/data/com.ports1de.waylith/files/game/agenttouchfix.toolendreset";
 
@@ -128,23 +121,20 @@ namespace AgentTouchFix
 
         // ---------------------------------------------------------------- finger presence
 
-        // A gesture latch from PortUI signals, not a physical finger count.
-        private static int _downCount;
-        private static bool _enqueueSeen;   // only trust _downCount once a Cursor was observed
+        // This is a PortUI signal latch, not a physical finger count. 0.0.62's
+        // UnityStubs reports touchCount == 0 even during a real hold.
+        private enum GestureState { Unknown, Active, Released, Cancelled }
+        private static GestureState _gesture;
+        private static bool _observedStart;
+        private static bool _pendingToolReset;
 
-        /// <summary>True when no finger is down, judged only by the PortUI signal pipeline.
-        /// UnityEngine.Input.touchCount is deliberately not consulted: the 0.0.62 UnityStubs
-        /// implementation returns zero even while a live touch is held.</summary>
-        private static bool NoFingersActive()
-        {
-            return _enqueueSeen && _downCount == 0;
-        }
+        private static bool NoFingersActive() => _observedStart &&
+            (_gesture == GestureState.Released || _gesture == GestureState.Cancelled);
 
         private static void ForgetGesture()
         {
-            _downCount = 0;
-            _enqueueSeen = false;
-            _toolEndSeen = false;
+            _gesture = GestureState.Unknown;
+            _observedStart = _pendingToolReset = false;
         }
 
         private static void ClearToolbar()
@@ -179,9 +169,8 @@ namespace AgentTouchFix
         }
 
         /// <summary>
-        /// Prefix on PortUI.MobileTouchInput.Enqueue(int signal, float x, float y). Maintains the
-        /// mod's own down-count from the very signals PortUI sees, so the watchdog can prove no
-        /// finger is down without any UnityEngine dependency.
+        /// A start supersedes all earlier terminals in the batch. Without a new
+        /// start a cancellation cannot be promoted to a release by a trailing End.
         /// </summary>
         internal static bool Enqueue_Prefix(int signal, float x, float y)
         {
@@ -193,62 +182,58 @@ namespace AgentTouchFix
             }
             try
             {
-                string name = TouchSignalName(signal);
-                if (name == "Cursor" || name == "DragBegin" || name == "ToolBegin")
+                switch (TouchSignals.Classify(signal))
                 {
-                    // Several gestures can queue before one Process. An older end
-                    // must never finish the gesture that just took its place.
-                    _toolEndSeen = false;
-                    _downCount = 1;
-                    _enqueueSeen = true;
+                    case TouchSignalKind.Cursor:
+                    case TouchSignalKind.DragBegin:
+                    case TouchSignalKind.ToolBegin:
+                        _gesture = GestureState.Active;
+                        _observedStart = true;
+                        _pendingToolReset = false;
+                        break;
+                    case TouchSignalKind.ToolCancel:
+                        _gesture = GestureState.Cancelled;
+                        _pendingToolReset = reset;
+                        break;
+                    case TouchSignalKind.ToolEnd:
+                        if (_gesture == GestureState.Cancelled) break;
+                        _gesture = GestureState.Released;
+                        _pendingToolReset = reset;
+                        break;
+                    case TouchSignalKind.Tap:
+                    case TouchSignalKind.DoubleTap:
+                    case TouchSignalKind.Context:
+                    case TouchSignalKind.DragEnd:
+                    case TouchSignalKind.Pause:
+                    case TouchSignalKind.CyclePawn:
+                        if (_gesture == GestureState.Active) _gesture = GestureState.Released;
+                        break;
                 }
-                else if (name == "Tap" || name == "DoubleTap" || name == "Context"
-                         || name == "DragEnd" || name == "ToolEnd" || name == "ToolCancel"
-                         || name == "Pause" || name == "CyclePawn")
-                {
-                    _downCount = 0;
-                }
-                // Record the terminal tool signal so Process_Postfix can force the finish the
-                // blockedTool branch swallowed (Process(bool) itself cannot see the signal type).
-                if (name == "ToolEnd" || name == "ToolCancel") _toolEndSeen = reset;
             }
             catch { }
             return true;
         }
 
-        private static string TouchSignalName(int signal)
-        {
-            Type t = Refl.TPrefer("PortUI", "Ports1de.TouchSignal");
-            if (t == null) return "";
-            try { return Enum.GetName(t, signal); } catch { return ""; }
-        }
-
-        /// <summary>
-        /// Postfix on PortUI.MobileTouchInput.Process(bool). If drawingTool/blockedTool are stuck
-        /// with no finger (their ToolEnd was dropped), clear them and end the toolbar.
-        /// </summary>
+        // Consume a terminal exactly once. Leave an active gesture latched
+        // across frames. Map changes outrank any release from the previous map.
         internal static void Process_Postfix(bool enabled)
         {
             try
             {
                 bool guard = GuardEnabled;
-                if (!guard && !ToolEndResetEnabled) ForgetGesture();
-                if (guard) WatchdogToolState();
-                ColdStartReset(guard);
-                // Independent of the master guard switch: the tool-end release reset has its own
-                // on/off switch (WTIO_Settings_ToolEndReset / agenttouchfix.toolendreset).
-                ResetStuckToolOnRelease();
-                // Signal-based forced finish: this frame carried a ToolEnd/ToolCancel (recorded by
-                // Enqueue_Prefix). The blockedTool branch of MobileTouchInput.Process swallows it
-                // (clears blockedTool and continues, never reaching the branch that resets
-                // drawingTool / ends the toolbar), so force the finish regardless of blockedTool.
-                ForceToolEndFinish();
+                bool reset = ToolEndResetEnabled;
+                if (!guard && !reset) ForgetGesture();
+                GestureState terminal = reset && _pendingToolReset ? _gesture : GestureState.Unknown;
+                bool observed = NoFingersActive();
+                if (_gesture != GestureState.Active) ForgetGesture();
+                if (ColdStartReset(guard)) return;
+                if (observed || terminal != GestureState.Unknown)
+                    FinishTool(enabled, guard, terminal);
             }
             catch (Exception e) { Refl.Err("touch watchdog: " + e.Message); }
-            finally { _toolEndSeen = false; }
         }
 
-        private static void WatchdogToolState()
+        private static void FinishTool(bool enabled, bool guard, GestureState terminal)
         {
             Type mti = MobileInput();
             if (mti == null) return;
@@ -257,116 +242,30 @@ namespace AgentTouchFix
             if (drawing == null || blocked == null) return;
             bool drawingTool = (bool)drawing.GetValue(null);
             bool blockedTool = (bool)blocked.GetValue(null);
-            if (!drawingTool && !blockedTool)
-                return;
-            if (!NoFingersActive()) return;   // a finger is still down: keep waiting, do not clear
+            if (terminal == GestureState.Unknown && !drawingTool && !(guard && blockedTool)) return;
 
-            drawing.SetValue(null, false);
-            blocked.SetValue(null, false);
             FieldInfo ready = Refl.F(mti, "ready");
-            if (ready != null) ready.SetValue(null, false);
-            ClearToolbar();
-            ClearDragBox();
-            Refl.Info("touch watchdog: stuck drawingTool/blockedTool with no finger -> cleared");
-        }
-
-        /// <summary>
-        /// Independent, signal-driven reset of the stuck drawing-tool state.
-        /// Root cause: MobileTouchInput.Process clears blockedTool and continues when a ToolEnd lands
-        /// in the UI strip, so it never reaches the branch that resets drawingTool; the routing layer
-        /// then keeps synthesising a held left button and Selector.dragBox recomputes from its fixed
-        /// anchor every frame, spreading upward from the bottom.
-        ///
-        /// Counter-example reasoning (why this is safe):
-        ///  * A real UI tap is still blocked: TouchUiPatches.Block keeps gating map dispatch; this
-        ///    method only clears drawingTool/blockedTool/ready and cancels the toolbar, it never
-        ///    enqueues or dispatches a map command, so the barrier semantics are untouched.
-        ///  * A normal map drag is never ended early: while a finger is genuinely down
-        ///    (NoFingersActive() == false) this method returns without touching state, so a live
-        ///    drag-box is left alone. Only when drawingTool is stuck true AND no finger is down
-        ///    (i.e. a ToolEnd was swallowed while blocked, or dropped by an absorbing window /
-        ///    a full queue) does it clear the state - exactly the End path (:248-256) that native
-        ///    skipped.
-        /// </summary>
-        private static void ResetStuckToolOnRelease()
-        {
-            if (!ToolEndResetEnabled) return;
-            try
+            bool canEnd = terminal == GestureState.Released && enabled && !blockedTool && ready?.GetValue(null) is true
+                && Refl.F(mti, "nativeTarget")?.GetValue(null) is false;
+            if (drawingTool || blockedTool)
             {
-                Type mti = MobileInput();
-                if (mti == null) return;
-                FieldInfo drawing = Refl.F(mti, "drawingTool");
-                if (drawing == null) return;
-                bool drawingTool = (bool)drawing.GetValue(null);
-                if (!drawingTool) return;
-                if (!NoFingersActive()) return;   // a finger may still be down: never cut a live drag
-
                 drawing.SetValue(null, false);
-                FieldInfo blocked = Refl.F(mti, "blockedTool");
-                if (blocked != null) blocked.SetValue(null, false);
-                FieldInfo ready = Refl.F(mti, "ready");
-                if (ready != null) ready.SetValue(null, false);
-                ClearToolbar();   // tears down the toolbar + drag box (End path equivalent)
-                ClearDragBox();   // Selector.dragBox.active is the anchor the region spreads from
-                Refl.Info("tool-end reset: stuck drawingTool cleared (ToolEnd was blocked/dropped)");
+                blocked.SetValue(null, false);
+                ready?.SetValue(null, false);
             }
-            catch (Exception e) { Refl.Err("tool-end reset: " + e.Message); }
-        }
+            ClearDragBox();
 
-        /// <summary>
-        /// Immediate, signal-driven finish of a tool gesture whose ToolEnd/ToolCancel was swallowed
-        /// by the blockedTool branch of MobileTouchInput.Process. Unlike ResetStuckToolOnRelease
-        /// (gated on observed start and release), this handles an explicit terminal signal
-        /// unless a new gesture has already started. It always
-        /// performs the three things that actually clear the stuck state: end/cancel the toolbar
-        /// (End() while its tool is still Active, else Cancel()), clear drawingTool/blockedTool,
-        /// and clear Selector.dragBox.active.
-        /// </summary>
-        private static void ForceToolEndFinish()
-        {
-            if (!ToolEndResetEnabled) return;
-            if (!_toolEndSeen) return;
-            try
+            // Native End leaves Active true but sets released. Native Cancel
+            // clears Active. Neither needs a second toolbar call from us.
+            Type tb = Refl.TPrefer("PortUI", "PortUI.ContextualActionToolbar");
+            if (Refl.Prop(tb, "Active")?.GetValue(null) is not true) return;
+            if (terminal == GestureState.Released)
             {
-                EndOrCancelToolbar();
-                Type mti = MobileInput();
-                if (mti != null)
-                {
-                    FieldInfo drawing = Refl.F(mti, "drawingTool");
-                    if (drawing != null) drawing.SetValue(null, false);
-                    FieldInfo blocked = Refl.F(mti, "blockedTool");
-                    if (blocked != null) blocked.SetValue(null, false);
-                }
-                ClearDragBox();
-                if (!_toolEndForcedLogged)
-                {
-                    _toolEndForcedLogged = true;
-                    Refl.Info("WTIO reset: tool end forced (blocked swallow)");
-                }
+                if (Refl.F(tb, "released")?.GetValue(null) is not false) return;
+                if (canEnd) Refl.M(tb, "End")?.Invoke(null, null);
+                else if (drawingTool || blockedTool) ClearToolbar();
             }
-            catch (Exception e) { Refl.Err("tool-end forced: " + e.Message); }
-        }
-
-        /// <summary>End the toolbar while its tool is still Active; otherwise Cancel() to tear it
-        /// down. Reflection-only, fails soft.</summary>
-        private static void EndOrCancelToolbar()
-        {
-            try
-            {
-                Type tb = Refl.TPrefer("PortUI", "PortUI.ContextualActionToolbar");
-                if (tb == null) return;
-                PropertyInfo active = Refl.Prop(tb, "Active");
-                bool isActive = false;
-                if (active != null) { try { isActive = (bool)active.GetValue(null, null); } catch { } }
-                if (isActive)
-                {
-                    MethodInfo end = Refl.M(tb, "End");
-                    if (end != null) { end.Invoke(null, null); return; }
-                }
-                MethodInfo cancel = Refl.M(tb, "Cancel");
-                if (cancel != null) cancel.Invoke(null, new object[] { false });
-            }
-            catch { }
+            else ClearToolbar();
         }
 
         // ---------------------------------------------------------------- 2. cold start reset
@@ -376,18 +275,18 @@ namespace AgentTouchFix
         /// equivalent of MapInterface.Notify_SwitchedMap's reset: clear Selector.dragBox, cancel
         /// the toolbar and reset tool state. The camera position is deliberately left untouched.
         /// </summary>
-        private static void ColdStartReset(bool enabled)
+        private static bool ColdStartReset(bool enabled)
         {
             object mapUI = Find.MapUI;
             if (mapUI == null)
             {
                 _lastMapInterface = null;
-                return;
+                return false;
             }
-            if (ReferenceEquals(mapUI, _lastMapInterface)) return;
+            if (ReferenceEquals(mapUI, _lastMapInterface)) return false;
             _lastMapInterface = mapUI;
             // Observe map changes even while off: enabling mid-map is not a cold start.
-            if (!enabled) return;
+            if (!enabled) return false;
 
             ForgetGesture();
             CancelGestureEngine();
@@ -395,6 +294,7 @@ namespace AgentTouchFix
             ClearDragBox();
             ClearToolState();
             Refl.Info("cold start reset: new MapInterface -> drag box + tool state cleared");
+            return true;
         }
 
         /// <summary>Cancels the gesture engine instance (if it can be resolved) so a stuck

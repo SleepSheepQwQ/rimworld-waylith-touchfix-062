@@ -578,7 +578,7 @@ namespace Host
         // ---------------------------------------------------------------- assert 4
 
         // The 0.0.62 guard binds to game members that must exist, and the mod must carry its
-        // own down-count field and the NoFingersActive method (the mod assembly is loaded by
+        // own gesture state and the NoFingersActive method (the mod assembly is loaded by
         // the host workflow, which builds it first).
         static int CheckGuardTargets()
         {
@@ -627,7 +627,7 @@ namespace Host
             if (processSig == null || !SigMatches(processSig, "Process", "bool"))
             { bad++; Console.WriteLine("  [FAIL] Process signature is not Process(bool): " + processSig); }
 
-            // Mod: down-count field + NoFingersActive method.
+            // Mod: signal state + NoFingersActive method.
             Module mod = null;
             foreach (var m in Mods) if (m.Name == "WTIOUnifiedTouchFix") { mod = m; break; }
             if (mod == null)
@@ -637,9 +637,9 @@ namespace Host
             }
             else
             {
-                bool hasDown = HasField(mod, "AgentTouchFix.ColdStartGestureGuard", "_downCount");
-                Console.WriteLine("  " + (hasDown ? "[PASS]" : "[FAIL]") + " field AgentTouchFix.ColdStartGestureGuard._downCount");
-                if (!hasDown) bad++;
+                bool hasGesture = HasField(mod, "AgentTouchFix.ColdStartGestureGuard", "_gesture");
+                Console.WriteLine("  " + (hasGesture ? "[PASS]" : "[FAIL]") + " field AgentTouchFix.ColdStartGestureGuard._gesture");
+                if (!hasGesture) bad++;
                 bool hasNoFingers = HasMethod(mod, "AgentTouchFix.ColdStartGestureGuard", "NoFingersActive");
                 Console.WriteLine("  " + (hasNoFingers ? "[PASS]" : "[FAIL]") + " method AgentTouchFix.ColdStartGestureGuard.NoFingersActive");
                 if (!hasNoFingers) bad++;
@@ -1059,10 +1059,10 @@ namespace Host
                 var reset = guard.GetProperty("ToolEndResetEnabled", flags);
                 var enqueue = guard.GetMethod("Enqueue_Prefix", flags).CreateDelegate<Func<int, float, float, bool>>();
                 var released = guard.GetMethod("NoFingersActive", flags).CreateDelegate<Func<bool>>();
-                var pending = guard.GetField("_toolEndSeen", flags);
+                var pending = guard.GetField("_pendingToolReset", flags);
                 var signal = Assembly.LoadFrom(Mods.Single(m => m.Name == "PortUI").File)
                     .GetType("Ports1de.TouchSignal", true);
-                var fields = new[] { "_downCount", "_enqueueSeen", "_toolEndSeen" }
+                var fields = new[] { "_gesture", "_observedStart", "_pendingToolReset" }
                     .Select(name => guard.GetField(name, flags)).Append(settings).ToArray();
                 var original = fields.Select(field => field.GetValue(null)).ToArray();
                 var options = Activator.CreateInstance(settings.FieldType);
