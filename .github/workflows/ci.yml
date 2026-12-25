@@ -32,8 +32,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: dlls/0.0.62
-          key: wtio-dlls-v0.0.62
-          restore-keys: wtio-dlls-v0.0.62-
+          key: wtio-dlls-v0.0.62-windowing
+          restore-keys: wtio-dlls-v0.0.62
 
       - name: Fetch runtime DLLs
         if: steps.dlls.outputs.cache-hit != 'true'
@@ -55,7 +55,7 @@ jobs:
           cp mod/About.xml "$OUT/About/About.xml"
           cp mod/bin/Release/WTIOUnifiedTouchFix.dll "$OUT/Assemblies/WTIOUnifiedTouchFix.dll"
           cp -R mod/Languages/. "$OUT/Languages/"
-          if ls "$OUT/Assemblies" | grep -qiE 'Assembly-CSharp|RwHost|PortUI|0Harmony'; then
+          if ls "$OUT/Assemblies" | grep -qiE 'Assembly-CSharp|RwHost|PortUI|0Harmony|Waylith\.Windowing'; then
             echo "ERROR: vanilla/game assembly staged into the mod"; exit 1
           fi
           ls -lR "$OUT"
@@ -89,8 +89,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: dlls/0.0.62
-          key: wtio-dlls-v0.0.62
-          restore-keys: wtio-dlls-v0.0.62-
+          key: wtio-dlls-v0.0.62-windowing
+          restore-keys: wtio-dlls-v0.0.62
 
       - name: Fetch runtime DLLs
         if: steps.dlls.outputs.cache-hit != 'true'
@@ -113,8 +113,14 @@ jobs:
           fi
           mkdir -p dlls/0.0.62
           cp "$MOD_DLL" dlls/0.0.62/WTIOUnifiedTouchFix.dll
+          {
+            echo "### Touch replay inputs · $GITHUB_SHA"
+            echo '```text'
+            sha256sum mod-artifact/WTIOUnifiedTouchFix.zip dlls/0.0.62/{WTIOUnifiedTouchFix,Waylith.Windowing,RimWorld,UnityStubs}.dll
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Run host static assertions
+      - name: Run host assertions and pointer replay
         run: |
           set -euo pipefail
           if [ "${{ inputs.demo_fail }}" = "true" ]; then
@@ -127,7 +133,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "## host — static assertions"
+            echo "## host — assertions and pointer replay" >> "$GITHUB_STEP_SUMMARY"
             echo ""
             tail -n 20 host-assertions.log >> "$GITHUB_STEP_SUMMARY"
           } || true

@@ -490,75 +490,10 @@ namespace AgentTouchFix
             catch { }
         }
 
-        /// <summary>Releases all mouse buttons via the WindowInputBridge.QueueMouseButton static
-        /// method (reflection-only, no compile-time UnityEngine reference). Fails soft.</summary>
         private static void ReleaseMouseButtons()
         {
-            try
-            {
-                Type bridgeType = null;
-                MethodInfo queueMethod = null;
-                Type vector2Type = null;
-                foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
-                {
-                    Type t = null;
-                    try { t = a.GetType("WindowInputBridge"); } catch { }
-                    if (t != null) { bridgeType = t; break; }
-                }
-                foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
-                {
-                    foreach (var ty in a.GetTypes())
-                    {
-                        if (ty == null) continue;
-                        var m = ty.GetMethod("QueueMouseButton", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-                        if (m != null && m.GetParameters().Length == 3)
-                        {
-                            queueMethod = m;
-                            vector2Type = m.GetParameters()[2].ParameterType;
-                            break;
-                        }
-                    }
-                    if (queueMethod != null) break;
-                }
-                if (queueMethod == null) return;
-
-                object pos = null;
-                try
-                {
-                    if (bridgeType != null)
-                    {
-                        object bridge = null;
-                        foreach (var f in bridgeType.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static))
-                        {
-                            if (bridgeType.IsAssignableFrom(f.FieldType)) { bridge = f.GetValue(null); break; }
-                        }
-                        if (bridge == null)
-                        {
-                            var p = bridgeType.GetProperty("Instance", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-                            if (p != null) bridge = p.GetValue(null, null);
-                        }
-                        if (bridge != null)
-                        {
-                            var pf = bridgeType.GetField("_position", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                            if (pf != null) pos = pf.GetValue(bridge);
-                        }
-                    }
-                }
-                catch { }
-                if (pos == null && vector2Type != null)
-                {
-                    try { pos = Activator.CreateInstance(vector2Type); } catch { }
-                }
-                if (pos == null) return;
-
-                int[] keys = { 0, 1, 2 };
-                foreach (int key in keys)
-                {
-                    try { queueMethod.Invoke(null, new object[] { key, false, pos }); }
-                    catch { }
-                }
-            }
-            catch { }
+            try { WindowBridgeReleasePatch.ResetMouseButtons(); }
+            catch (Exception error) { Refl.Err("cold start mouse reset: " + error.Message); }
         }
 
         private static void ClearDragBox()

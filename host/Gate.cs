@@ -5,12 +5,11 @@ using System.Linq;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
+using System.Runtime.CompilerServices;
+using Waylith.Windowing;
 
 namespace Host
 {
-    // A repeatable, static assertion suite over the real assemblies. No game runtime, no GPU:
-    // everything is read out of the CLI metadata in dlls/.
-    //
     //   assert 1 (hard)  Verse.Graphic.DrawMeshInt's IL may only reach UnityEngine.Graphics.DrawMesh
     //   assert 2 (info)  does the UnityEngine.GUI.DrawTextureWithTexCoords chain read the GUI event
     //                    phase (Event.current.type) / check for a non-repaint phase?
@@ -719,149 +718,109 @@ namespace Host
 
         // ---------------------------------------------------------------- assert 7
 
-        // 1.31.3: the windowrelease bridge must resolve by signature via the mod's own
-        // ResolveCandidates (scanning every loaded assembly for OnButton + IsGamePointer) to a
-        // type whose full name
-        // ends in WindowInputBridge (the real type on 0.0.62 is RimWorldWaylith.WindowInputBridge,
-        // not RimWorld.WindowInputBridge), with OnButton(window, ref PointerEvent, bool) and
-        // IsGamePointer(ref PointerEvent) -> bool. We invoke the mod's own resolver with the real
-        // assemblies loaded; if that cannot load we fall back to a metadata-only scan of
-        // RimWorld.dll + Waylith.dll.
+        delegate void ButtonPrefix(object bridge, in PointerEvent pointer, bool pressed);
+        delegate void CancelPostfix(object bridge, in PointerEvent pointer);
+        static readonly List<int> QueuedReleases = new();
+
+        static void CaptureButton(int index, bool pressed, object position)
+        {
+            QueuedReleases.Add(pressed || position == null ? -1 : index);
+        }
+
+        static PointerEvent Touch(ulong id, bool primary, PointerButton? button) => new PointerEvent
+        {
+            Id = new PointerId(id), Kind = PointerKind.Touch, IsPrimary = primary, Button = button
+        };
+
+        static void ExpectReleases(string scenario, params int[] expected)
+        {
+            if (!QueuedReleases.SequenceEqual(expected))
+                throw new InvalidOperationException(scenario + ": expected [" + string.Join(",", expected)
+                    + "], got [" + string.Join(",", QueuedReleases) + "]");
+            Console.WriteLine("  [PASS] " + scenario);
+            QueuedReleases.Clear();
+        }
+
         static int CheckWindowBridgeRelease()
         {
             Console.WriteLine();
-            Console.WriteLine("=== ASSERT 7 (hard): WindowInputBridge resolution (RimWorld.dll + Waylith.dll) ===");
-            int bad = 0;
-
-            string resolvedName = null;
-            bool shapeOk = false;
-            string why = "not resolved";
-
+            Console.WriteLine("=== ASSERT 7 (hard): live bridge binding and pointer release replay ===");
+            LastWindowBridgeOk = false;
             try
             {
-                Module mod = null;
-                foreach (var m in Mods) if (m.Name == "WTIOUnifiedTouchFix") { mod = m; break; }
-                if (mod != null)
+                const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+                string path = Mods.Single(module => module.Name == "WTIOUnifiedTouchFix").File;
+                string dir = Path.GetDirectoryName(path);
+                foreach (string name in new[] { "UnityStubs.dll", "Waylith.dll", "RimWorld.dll" })
+                    Assembly.LoadFrom(Path.Combine(dir, name));
+                Type patch = Assembly.LoadFrom(path).GetType("AgentTouchFix.WindowBridgeReleasePatch", true);
+                MethodInfo resolver = patch.GetMethod("ResolveCandidates", flags);
+                var candidates = (List<Type>)resolver.Invoke(null, new object[] { 0 });
+                Type bridgeType = candidates.Single();
+                if (bridgeType.FullName != "RimWorldWaylith.WindowInputBridge" || !typeof(PointerEvent).IsByRefLike)
+                    throw new InvalidOperationException("Unexpected bridge or pointer ABI: " + bridgeType.FullName);
+                if (patch.GetMethod("FindCancel", flags).Invoke(null, new object[] { bridgeType }) == null)
+                    throw new MissingMethodException(bridgeType.FullName, "OnPointerCanceled");
+                var queue = (MethodInfo)patch.GetMethod("ResolveQueueMouseButton", flags).Invoke(null, null);
+                if (queue == null) throw new MissingMethodException("InputSystem.QueueMouseButton");
+                var button = patch.GetMethod("OnButtonPrefix", flags).CreateDelegate<ButtonPrefix>();
+                var cancel = patch.GetMethod("OnPointerCanceledPostfix", flags).CreateDelegate<CancelPostfix>();
+                Console.WriteLine("  [PASS] " + bridgeType.FullName + " + typed PointerEvent hooks + " + queue);
+
+                object bridge = RuntimeHelpers.GetUninitializedObject(bridgeType);
+                object other = RuntimeHelpers.GetUninitializedObject(bridgeType);
+                FieldInfo sink = patch.GetField("_queueMouseButton", flags);
+                QueuedReleases.Clear();
+                sink.SetValue(null, typeof(Gate).GetMethod(nameof(CaptureButton), flags));
+                try
                 {
-                    string dir = System.IO.Path.GetDirectoryName(mod.File);
-                    foreach (var dep in new[] { "RimWorld.dll", "Waylith.dll", "PortUI.dll", "Assembly-CSharp.dll", "UnityStubs.dll", "0Harmony.dll" })
-                    {
-                        string p = Path.Combine(dir, dep);
-                        if (File.Exists(p))
-                        {
-                            // Load by bytes: Assembly.LoadFrom can fail on assemblies whose UnityEngine
-                            // references are absent; byte[] loading still registers the assembly in the
-                            // AppDomain so the mod's ResolveCandidates (AppDomain.GetAssemblies) can see it.
-                            try { Assembly.Load(File.ReadAllBytes(p)); }
-                            catch { try { Assembly.LoadFrom(p); } catch { } }
-                        }
-                    }
-                    string modPath = Path.Combine(dir, "WTIOUnifiedTouchFix.dll");
-                    if (File.Exists(modPath))
-                    {
-                        var modAsm = Assembly.LoadFrom(modPath);
-                        var t = modAsm.GetType("AgentTouchFix.WindowBridgeReleasePatch");
-                        var resolver = t?.GetMethod("ResolveCandidates", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-                        if (resolver != null)
-                        {
-                            object result = resolver.Invoke(null, new object[] { 0 });
-                            List<Type> found = result as List<Type>;
-                            if (found != null && found.Count > 0)
-                            {
-                                resolvedName = found[0].FullName;
-                                shapeOk = WindowBridgeShapeOk(found[0]);
-                                why = shapeOk ? "resolved+shape-ok" : "resolved but shape mismatch";
-                            }
-                            else why = "resolver returned empty";
-                        }
-                        else why = "ResolveCandidates not found";
-                    }
-                    else why = "mod dll not on disk";
+                    button(bridge, Touch(1, false, PointerButton.Left), true);
+                    button(bridge, Touch(1, false, PointerButton.Left), false);
+                    ExpectReleases("ignored non-primary press cannot generate a release");
+
+                    button(bridge, Touch(1, true, PointerButton.Left), true);
+                    button(bridge, Touch(2, false, PointerButton.Left), false);
+                    button(bridge, Touch(2, false, null), false);
+                    button(other, Touch(1, false, PointerButton.Left), false);
+                    button(bridge, Touch(1, false, PointerButton.Back), false);
+                    ExpectReleases("other finger, window and unsupported button leave the drag alone");
+                    button(bridge, Touch(1, false, PointerButton.Left), false);
+                    button(bridge, Touch(1, false, PointerButton.Left), false);
+                    ExpectReleases("owner loses primary status: exactly one release", 0);
+
+                    button(bridge, Touch(3, true, PointerButton.Left), true);
+                    button(bridge, Touch(3, true, PointerButton.Left), false);
+                    button(bridge, Touch(3, false, null), false);
+                    ExpectReleases("native release retains its move and is not replayed");
+
+                    button(bridge, Touch(4, true, PointerButton.Right), true);
+                    button(bridge, Touch(4, true, PointerButton.Middle), true);
+                    button(bridge, Touch(5, true, PointerButton.Left), true);
+                    button(bridge, Touch(4, false, null), false);
+                    ExpectReleases("null button releases only owner buttons by index", 1, 2);
+                    cancel(bridge, Touch(5, false, null));
+                    cancel(bridge, Touch(5, false, null));
+                    ExpectReleases("lost-primary cancel is idempotent", 0);
+
+                    button(bridge, Touch(6, true, PointerButton.Left), true);
+                    cancel(bridge, Touch(6, true, null));
+                    button(bridge, Touch(6, false, null), false);
+                    ExpectReleases("native left cancel is not duplicated");
+
+                    button(bridge, Touch(7, true, PointerButton.Left), true);
+                    patch.GetMethod("ResetMouseButtons", flags).Invoke(null, null);
+                    button(bridge, Touch(7, false, null), false);
+                    ExpectReleases("map reset clears all owners", 0, 1, 2);
                 }
-                else why = "mod assembly not loaded";
+                finally { sink.SetValue(null, queue); }
+                LastWindowBridgeOk = true;
+                return 0;
             }
-            catch (Exception e) { why = "invoke threw: " + e.GetType().Name; }
-
-            if (resolvedName != null)
+            catch (Exception error)
             {
-                bool nameOk = resolvedName.EndsWith("WindowInputBridge", StringComparison.Ordinal);
-                Console.WriteLine("  resolver -> " + resolvedName + " (name-ok=" + nameOk + ", " + why + ")");
-                if (!nameOk) { bad++; Console.WriteLine("  [FAIL] resolved type full name does not end in WindowInputBridge: " + resolvedName); }
-                if (!shapeOk) { bad++; Console.WriteLine("  [FAIL] OnButton/IsGamePointer shape wrong on " + resolvedName); }
-                LastWindowBridgeOk = (bad == 0);
-                return bad;
+                Console.WriteLine("  [FAIL] " + error);
+                return 1;
             }
-
-            Console.WriteLine("  resolver unavailable (" + why + "); falling back to metadata scan");
-            bool metaFound = false;
-            foreach (var m in Mods)
-            {
-                if (m.Name != "RimWorld" && m.Name != "Waylith") continue;
-                foreach (var th in m.Md.TypeDefinitions)
-                {
-                    string full = m.TypeName(th);
-                    if (!full.EndsWith("WindowInputBridge", StringComparison.Ordinal)) continue;
-                    bool onButtonOk = false; string onButtonSig = null;
-                    foreach (var h in Meta.Methods(m, full, "OnButton"))
-                    {
-                        onButtonSig = m.MethodSignature(h);
-                        onButtonOk = OnButtonShapeOkSig(onButtonSig);
-                        if (onButtonOk) break;
-                    }
-                    bool igpOk = false;
-                    foreach (var h in Meta.Methods(m, full, "IsGamePointer"))
-                    {
-                        if (IsGamePointerShapeOkSig(m.MethodSignature(h))) { igpOk = true; break; }
-                    }
-                    Console.WriteLine("  candidate " + full + " onButton=" + onButtonSig + " isGamePointer=" + igpOk);
-                    if (onButtonOk && igpOk) { metaFound = true; resolvedName = full; break; }
-                }
-                if (metaFound) break;
-            }
-            if (!metaFound) { bad++; Console.WriteLine("  [FAIL] no WindowInputBridge type with OnButton+IsGamePointer shape found in RimWorld.dll/Waylith.dll"); }
-            LastWindowBridgeOk = (bad == 0);
-            return bad;
-        }
-
-        static bool WindowBridgeShapeOk(Type t)
-        {
-            var onButton = t.GetMethod("OnButton", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
-            if (onButton == null) return false;
-            var p = onButton.GetParameters();
-            if (p.Length != 3) return false;
-            if (p[2].ParameterType != typeof(bool)) return false;
-            if (!p[1].ParameterType.IsByRef) return false;
-            var igp = t.GetMethod("IsGamePointer", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
-            if (igp == null) return false;
-            var ip = igp.GetParameters();
-            if (ip.Length != 1) return false;
-            if (!ip[0].ParameterType.IsByRef) return false;
-            if (igp.ReturnType != typeof(bool)) return false;
-            return true;
-        }
-
-        static bool OnButtonShapeOkSig(string sig)
-        {
-            if (sig == null) return false;
-            int open = sig.IndexOf('('); int close = sig.LastIndexOf(')');
-            if (open < 0 || close < 0 || open >= close) return false;
-            string body = sig.Substring(open + 1, close - open - 1);
-            string[] ps = body.Split(new[] { ", " }, StringSplitOptions.None);
-            if (ps.Length != 3) return false;
-            if (!ps[1].StartsWith("ref ", StringComparison.Ordinal)) return false;
-            return ps[2].StartsWith("bool", StringComparison.Ordinal);
-        }
-
-
-        static bool IsGamePointerShapeOkSig(string sig)
-        {
-            if (sig == null) return false;
-            int open = sig.IndexOf('('); int close = sig.LastIndexOf(')');
-            if (open < 0 || close < 0 || open >= close) return false;
-            string body = sig.Substring(open + 1, close - open - 1);
-            string[] ps = body.Split(new[] { ", " }, StringSplitOptions.None);
-            if (ps.Length != 1) return false;
-            return ps[0].StartsWith("ref ", StringComparison.Ordinal);
         }
 
         // ---------------------------------------------------------------- assert 9

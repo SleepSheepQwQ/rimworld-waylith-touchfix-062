@@ -1,6 +1,6 @@
 # WTIO Unified Touch Fix — build and verification notes
 
-Current build and verification record for the Waylith Android port (target 0.0.62). This document reflects the CI as of 2026-12-22. Historical v5–v10 notes are in git history; do not use the old AgentTouchFix notes as the current contract.
+Current build and verification record for the Waylith Android port (target 0.0.62).
 
 ## Current identity
 
@@ -10,7 +10,7 @@ Current build and verification record for the Waylith Android port (target 0.0.6
 | packageId | `sleepsheep.waylith.wtio` |
 | Project | `mod/AgentTouchFix.csproj` (legacy project filename) |
 | Assembly | `WTIOUnifiedTouchFix.dll` |
-| Version | `1.33.0` |
+| Version | `1.33.1` (unreleased) |
 | Target | RimWorld 1.7 / Waylith Android `0.0.62` (`com.ports1de.waylith`) |
 | License | MIT |
 
@@ -21,7 +21,8 @@ The source namespace remains `AgentTouchFix` internally, and the `agenttouchfix.
 Build in GitHub Actions (or an environment with the fetched runtime DLLs):
 
 ```sh
-dotnet build mod/AgentTouchFix.csproj -c Release -v minimal
+bash ci/fetch-dlls.sh v0.0.62 dlls/0.0.62
+dotnet build mod/AgentTouchFix.csproj -c Release -v minimal -p:ReferenceDir=../dlls/0.0.62
 ```
 
 Expected output: `mod/bin/Release/WTIOUnifiedTouchFix.dll`.
@@ -35,6 +36,28 @@ WTIOUnifiedTouchFix/Languages/{English,ChineseSimplified,Russian}/Keyed/WTIO_Uni
 ```
 
 The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/game assemblies staged into the mod.
+
+## 1.33.1 — pointer release
+
+[中文](#zh) · [English](#en) · [Русский](#ru)
+
+### ZH
+
+`Waylith.Windowing.PointerEvent` 是 `readonly ref struct`。补丁通过 `in PointerEvent` 读取 `Id` 和 `Button` 属性，不能把事件装箱或传给旧的泛型前缀。构建时引用 `Waylith.Windowing.dll`，不把它打进模组。正常抬手走原生路径；主指切换、按钮为空或触摸取消时，仅补发同一窗口、同一指针缺失的释放。
+
+断言 7 必须实际解析输入桥并回放事件，不再用元数据扫描代替。真机验收前核对运行库和模组哈希；测试单指拖动、第二指先抬、主指先抬、取消及切换地图。宿主回放不验证 Android 上的补丁安装或画面。
+
+### EN
+
+`Waylith.Windowing.PointerEvent` is a `readonly ref struct`. The hooks take `in PointerEvent` and read `Id` and `Button` directly instead of boxing the event or closing the old generic prefix over it. Reference `Waylith.Windowing.dll` at build time only; do not ship it. Keep normal releases native. For primary changes, null buttons and cancellation, replay only missing releases owned by the same window and pointer.
+
+Assertion 7 requires the live resolver and event replay, not a metadata fallback. Match runtime and mod hashes before testing single-finger drag, both two-finger lift orders, cancellation and map changes. Host replay does not verify Android patch installation or rendering.
+
+### RU
+
+`Waylith.Windowing.PointerEvent` — `readonly ref struct`. Обработчики получают `in PointerEvent` и читают свойства `Id` и `Button` без упаковки и старого обобщённого префикса. `Waylith.Windowing.dll` нужна для сборки, но не входит в мод. Обычное отпускание обрабатывает игра. При смене основного касания, отсутствии кнопки или отмене восполняются только пропущенные отпускания для того же окна и указателя.
+
+Проверка 7 требует реального поиска моста и воспроизведения событий вместо проверки одних метаданных. Перед тестом на устройстве сверьте хеши библиотек и мода. Проверьте перетаскивание одним пальцем, оба порядка отпускания двух пальцев, отмену и смену карты. Проверка на хосте не подтверждает установку патча и отрисовку на Android.
 
 ## 1.33.0 change summary
 
@@ -243,7 +266,7 @@ experimental pinch zoom guard, and removed the legacy compatibility chain.
 ## CI gates (current, as of 2026-12-22)
 
 - `build-mod` (`.github/workflows/ci.yml`): auto gate on push to `mod/**`, `ci/**`, `host/**`, or any `.github/workflows/**` file. Fetches the 0.0.62 runtime DLLs, builds the mod, stages the packaged layout, rejects vanilla/game assemblies staged into the mod, zips the artifact, and uploads it.
-- `host` (`.github/workflows/ci.yml`, job `host`, needs `build-mod`): reuses the build-mod artifact and the shared dlls cache, so no second build. Runs `host/Host.csproj` over the real 0.0.62 DLLs with `System.Reflection.Metadata` static assertions. No game runtime, no Unity, no GPU. Exit code is the gate: 0 pass / 1 assertion failed / 2 harness could not run.
+- `host` (`.github/workflows/ci.yml`, job `host`, needs `build-mod`): reuses the packaged DLL and runtime cache for metadata checks and [managed pointer replay](host/README.md). Exit code: 0 pass / 1 assertion failed / 2 harness could not run.
 - `Analyze` (`.github/workflows/analyze.yml`): manual dispatch, or push to `main` that touches `ci/analyze.sh`, `ci/fetch-dlls.sh`, or the workflow file itself. Pulls both 0.0.58 and 0.0.62 DLL sets, decompiles with `ilspycmd`, diffs, and uploads `decompile-058`, `decompile-062`, and `diff-058-062.txt`. By default it decompiles the touch-related DLLs only and skips the 15 MB `Assembly-CSharp.dll`; dispatch with `full=true` to include it. This is not a blocking build gate. ILSpy against `Waylith.dll` returning rc=70 is tolerated when decompiled output is present; a non-empty `.cs` set is still required.
 
 Each uploaded `decompile-*` artifact also contains a `types/` subdirectory per assembly with one pre-split `.cs` file per type, produced by `ci/split_types.sh`, so downstream readers can open a single type without grepping large files.

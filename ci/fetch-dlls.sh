@@ -17,6 +17,9 @@ FILES=(
   UnityStubs.dll
   Waylith.dll
 )
+if [ "$TAG" = v0.0.62 ]; then
+  FILES+=(Waylith.Windowing.dll)
+fi
 
 mkdir -p "$DEST"
 for f in "${FILES[@]}"; do

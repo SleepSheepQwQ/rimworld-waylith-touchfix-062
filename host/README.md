@@ -1,12 +1,14 @@
 
-# host — static assertions over the real binaries
+# host — metadata checks and managed pointer replay
 
-Reads `dlls/*.dll` with `System.Reflection.Metadata` only. No game runtime, no Unity, no GPU,
-no project references — so it runs on any CI box.
+[中文](../BUILD.md#zh) · [English](../BUILD.md#en) · [Русский](../BUILD.md#ru)
+
+Stage the packaged `WTIOUnifiedTouchFix.dll` alongside the runtime DLLs in `dlls/0.0.62`.
+The host references `Waylith.Windowing.dll` to construct real stack-only pointer events.
+It does not start the game or attach Harmony to a running Android process.
 
 ```bash
-dotnet run --project host/Host.csproj -c Release            # finds ../dlls by walking up
-dotnet run --project host/Host.csproj -c Release -- dlls    # explicit dir
+dotnet run --project host/Host.csproj -c Release -- dlls/0.0.62
 echo $?                                                     # 0 pass / 1 assertion failed / 2 harness could not run
 ```
 
@@ -20,6 +22,7 @@ show that the exit code (not the log text) is what turns the job red.
 | 1 | hard | `Verse.Graphic.DrawMeshInt` (Assembly-CSharp) may only reach `UnityEngine.Graphics::DrawMesh`. Any other draw path (`DrawMeshNow`, `Internal_DrawMesh`, `DrawMeshCore`, `MeshDrawSubmission::Enqueue`, …) or a missing draw call → `FAIL`. |
 | 2 | info | Walks the `UnityEngine.GUI::DrawTextureWithTexCoords` call chain (depth 3) and reports every read of the GUI event phase (`Event.current` / `Event.current.type`, `CheckOnGUI`) with the enum value it is compared against. Never fails the run. |
 | 3 | hard (list) | Enumerates every method in every module that references `Waylith.Rendering.MeshDrawSubmission::Enqueue` (calls, `ldftn`/`ldvirtftn`), with call-site counts. Empty list → `FAIL` (the queue would be dead code). |
+| 7 | hard | Require the mod resolver to find the real bridge. Invoke the packaged hooks with typed pointer events and capture synthetic button releases instead of sending input. Missing bindings, missed releases, duplicates, and cross-pointer releases fail the run. |
 
 A mutation self-test runs first: the assert-1 rule is fed a mutated call graph
 (`DrawMeshNow`, `Internal_DrawMesh`, `Enqueue`, empty) and must reject each one. If it does not,

@@ -7,6 +7,9 @@
     <AssemblyName>Host</AssemblyName>
     <RootNamespace>Host</RootNamespace>
   </PropertyGroup>
-  <!-- No project references on purpose: the suite reads dlls/ with System.Reflection.Metadata
-       only, so it builds and runs without the game, Unity, or a GPU. -->
+  <ItemGroup>
+    <Reference Include="Waylith.Windowing">
+      <HintPath>$(MSBuildThisFileDirectory)../dlls/0.0.62/Waylith.Windowing.dll</HintPath>
+    </Reference>
+  </ItemGroup>
 </Project>
