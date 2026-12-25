@@ -1,6 +1,14 @@
 # WTIO 0.0.62 — cold-start / stuck-gesture diagnosis & fix
 
-Mod: WTIO Unified Touch Fix (sleepsheep.waylith.wtio), Waylith 0.0.62. Mod version 1.33.4.
+Mod: WTIO Unified Touch Fix (sleepsheep.waylith.wtio), Waylith 0.0.62.
+
+[中文](../BUILD.md#zh-1335) · [English](../BUILD.md#en-1335) · [Русский](../BUILD.md#ru-1335)
+
+**Historical diagnosis through 1.33.4.** See the linked 1.33.5 notes for the current
+switches and test protocol. The former `Advance_Postfix` and `ResetStuckTwoFinger`
+described below are absent (host assertion 9). PortUI signals describe gestures, not
+a physical finger count. Use a build with live settings for same-session comparisons:
+1.33.4 cached both switches on first use.
 This document records the root cause, evidence strength, the patch, its switches and
 fallback, build/assertion results, and the remaining device-verification list.
 

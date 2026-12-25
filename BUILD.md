@@ -10,7 +10,7 @@ Current build and verification record for the Waylith Android port (target 0.0.6
 | packageId | `sleepsheep.waylith.wtio` |
 | Project | `mod/AgentTouchFix.csproj` (legacy project filename) |
 | Assembly | `WTIOUnifiedTouchFix.dll` |
-| Version | `1.33.4` (candidate) |
+| Version | `1.33.5` (candidate) |
 | Target | RimWorld 1.7 / Waylith Android `0.0.62` (`com.ports1de.waylith`) |
 | License | MIT |
 
@@ -37,11 +37,40 @@ WTIOUnifiedTouchFix/Languages/{English,ChineseSimplified,Russian}/Keyed/WTIO_Uni
 
 The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/game assemblies staged into the mod.
 
+## 1.33.5 — live gesture switches
+
+[中文](#zh-1335) · [English](#en-1335) · [Русский](#ru-1335)
+
+**2026-12-25** · `release/062` · [6431f4a](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/commit/6431f4aa824276a7444634f339a00b5f5f1bf7ed) · [CI 51815491937](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/actions/runs/51815491937) · `build-mod` PASS · `host` PASS · `assert2` INFO · `assert11` 15/15
+
+| 1.33.5 | SHA-256 |
+|---|---|
+| `WTIOUnifiedTouchFix-1.33.5.zip` | `824fa1f14b44fa7bde96e172a1ecb6df9d982327154cd0565c60c644c653f5f3` |
+| `WTIOUnifiedTouchFix.dll` | `7b0c6fe98cdc8ab842681a28a765d757ccabff8860b8196257ac420043c792fb` |
+
+### ZH 1335
+
+仅缓存启动文件的强制开启标记。主守卫（默认开）和抬手复位（默认关）分别读取实时设置。新手势开始后，同批次的旧抬手或取消不再触发强制复位。主守卫关闭时仍记录地图变化，避免局中开启时误判为冷启动。
+
+[旧版对照](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/actions/runs/51815073870)在第一次关闭主守卫时失败。新回放检查打包 DLL 的开关与入队状态，不执行工具栏或 Android 界面。**草稿，待真机。** 核对 DLL 与挂载日志后，先关抬手复位，同一地图内主守卫开→关→开，分别测试跨 UI 抬手、平移、紧接着的新长按；再关主守卫只开抬手复位。启动强制文件会覆盖开关。
+
+### EN 1335
+
+Only startup file overrides are cached. The guard (default on) and tool-end reset (default off) read settings independently. A new gesture supersedes a queued end or cancellation. Tracking map changes while disabled avoids a false cold start on re-enable.
+
+Run 51815073870 failed on the first guard opt-out with 1.33.4. Replay checks settings and enqueue state, not the toolbar or Android UI. **Draft; device verification pending.** Match DLL and patch logs. Without forced flags, keep reset off and switch guard on → off → on in one map. Release over UI, pan and immediately hold again. Repeat with reset alone.
+
+### RU 1335
+
+Кешируются только принудительные настройки из файлов запуска. Защита (по умолчанию включена) и сброс при отпускании (выключен) переключаются независимо. Новый жест отменяет отложенный сброс предыдущего. Смена карты отслеживается и при отключённой защите, чтобы её включение не вызывало повторный сброс.
+
+Версия 1.33.4 не прошла первое отключение защиты в запуске 51815073870. Проверены настройки и состояние очереди, но не панель инструментов и не интерфейс Android. **Черновик, нужна проверка на устройстве.** Сверьте DLL и журнал патчей. Без принудительных флагов отключите сброс и на одной карте включите, выключите и снова включите защиту. Отпустите палец над интерфейсом, сдвиньте карту и сразу начните новое удержание. Повторите только со сбросом.
+
 ## 1.33.4 — signal-only finger gate
 
 [中文](#zh-1334) · [English](#en-1334) · [Русский](#ru-1334)
 
-**2026-12-25** · `release/062` · [99dd306](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/commit/99dd306d0a8bf5e6d555b544891d18e5ac7aa737) · [CI 51808699300](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/actions/runs/51808699300) · `build-mod` PASS · `host` PASS · asserts 1–10 PASS
+**2026-12-25** · `release/062` · [99dd306](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/commit/99dd306d0a8bf5e6d555b544891d18e5ac7aa737) · [CI 51808699300](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/actions/runs/51808699300) · `build-mod` PASS · `host` PASS · `assert2` INFO
 
 | 1.33.4 | SHA-256 |
 |---|---|
