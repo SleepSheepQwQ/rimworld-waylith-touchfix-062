@@ -62,6 +62,9 @@ namespace Host
             fail += CheckColdStartStructure();
             fail += CheckSelectorDrag();
             fail += CheckLiveGuardSettings();
+            bool processed = ToolFinishReplay.Run(Mods.Single(m => m.Name == "WTIOUnifiedTouchFix").File,
+                                                  Mods.Single(m => m.Name == "PortUI").File);
+            if (!processed) fail++;
 
             if (forceFail)
             {
@@ -85,6 +88,7 @@ namespace Host
                               + " assert9=" + Status(LastColdStartOk) + "(cold-start-structure)"
                               + " assert10=" + Status(LastSelectorDragOk) + "(selector-drag)"
                               + " assert11=" + Status(LastLiveGuardOk) + "(live-guard)"
+                              + " assert12=" + Status(processed) + "(tool-finish)"
                               + " selftest=" + (selfBroken == 0 ? "PASS" : "BROKEN"));
             Console.WriteLine(fail == 0 ? "RESULT: PASS" : "RESULT: FAIL (" + fail + " failing assertion(s))");
             return fail == 0 ? 0 : 1;
