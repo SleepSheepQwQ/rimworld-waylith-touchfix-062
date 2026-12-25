@@ -843,8 +843,8 @@ namespace Host
                     throw new MissingMethodException("Map or world camera GUI entry point missing");
 
                 Assembly mod = Assembly.LoadFrom(Mods.Single(module => module.Name == "WTIOUnifiedTouchFix").File);
-                var prefix = mod.GetType("AgentTouchFix.TouchUiPatches", true)
-                    .GetMethod("CameraOnGUI_Prefix", flags).CreateDelegate<Func<bool>>();
+                Type patches = mod.GetType("AgentTouchFix.TouchUiPatches", true);
+                var prefix = patches.GetMethod("CameraOnGUI_Prefix", flags).CreateDelegate<Func<bool>>();
                 FieldInfo settings = mod.GetType("AgentTouchFix.TouchFixSettingsMod", true).GetField("settings", flags);
                 Type controls = Assembly.LoadFrom(Mods.Single(module => module.Name == "PortUI").File)
                     .GetType("PortUI.LegacyMobileControls", true);
@@ -861,9 +861,22 @@ namespace Host
                     var input = new GuiEvent { type = kind, mousePosition = new GuiPoint(240, positionY),
                         delta = new GuiPoint(deltaY == 0f ? 1f : 0f, deltaY) };
                     GuiEvent.current = input;
-                    if (prefix() != allowCamera || !ReferenceEquals(GuiEvent.current, input) || input.type != kind
+                    if (input.type != kind)
+                        throw new InvalidOperationException($"{scenario}: GUI reports {input.type} instead of {kind} before replay");
+                    bool actual = prefix();
+                    if (!ReferenceEquals(GuiEvent.current, input) || input.type != kind
                         || input.delta.y != deltaY || input.mousePosition.y != positionY)
-                        throw new InvalidOperationException(scenario + ": wrong camera decision or UI event modified");
+                        throw new InvalidOperationException(scenario + ": UI event modified");
+                    if (actual != allowCamera)
+                    {
+                        var published = (GuiRect[])controls.GetMethod("UiRegions").Invoke(null, null);
+                        bool hit = published.Any(region => region.Contains(input.mousePosition));
+                        object owned = patches.GetMethod("IsInPortUiRegions", flags)
+                            .Invoke(null, new object[] { input.mousePosition, true });
+                        object enabled = settings.DeclaringType.GetProperty("TouchUiFixEnabled", flags).GetValue(null);
+                        throw new InvalidOperationException($"{scenario}: camera={actual}, touch={touch.GetValue(null)}, "
+                            + $"enabled={enabled}, hit={hit}, owned={owned}, deltaY={input.delta.y}");
+                    }
                     Console.WriteLine("  [PASS] " + scenario);
                 }
 
