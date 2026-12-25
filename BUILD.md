@@ -48,11 +48,20 @@ The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/
 | `WTIOUnifiedTouchFix-1.33.5.zip` | `824fa1f14b44fa7bde96e172a1ecb6df9d982327154cd0565c60c644c653f5f3` |
 | `WTIOUnifiedTouchFix.dll` | `7b0c6fe98cdc8ab842681a28a765d757ccabff8860b8196257ac420043c792fb` |
 
+[5213acf](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/commit/5213acf0223b4fc9424aa00ef45678b4e3903768) · [CI 51816286491](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/actions/runs/51816286491) · `build-mod` PASS · `host` PASS · `assert11` 15/15 · same DLL SHA-256 as `6431f4a`
+
+Review: [ColdStartGestureGuard](mod/Source/ColdStartGestureGuard.cs) · [TouchSignals](mod/Source/TouchSignals.cs) · [Host replay](host/Gate.cs)
+
 ### ZH 1335
 
 仅缓存启动文件的强制开启标记。主守卫（默认开）和抬手复位（默认关）分别读取实时设置。新手势开始后，同批次的旧抬手或取消不再触发强制复位。主守卫关闭时仍记录地图变化，避免局中开启时误判为冷启动。
 
 [旧版对照](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/actions/runs/51815073870)在第一次关闭主守卫时失败。新回放检查打包 DLL 的开关与入队状态，不执行工具栏或 Android 界面。**草稿，待真机。** 核对 DLL 与挂载日志后，先关抬手复位，同一地图内主守卫开→关→开，分别测试跨 UI 抬手、平移、紧接着的新长按；再关主守卫只开抬手复位。启动强制文件会覆盖开关。
+
+**代码评审：风险待验证，重构尚未实施。** `Process_Postfix` 中三条复位路径可能重复清理。`ToolEnd` 和 `ToolCancel` 共用 `_toolEndSeen`，强制复位时若工具栏仍活动，取消信号也可能走到 `End()`。断言 11 的 15 项检查止于入队状态，不能证明真机发生了误提交。
+
+1. 先补处理阶段回放，记录 `End()` 和 `Cancel()` 的调用次数。取消不得调用 `End()`，同一手势最多收尾一次，旧释放不得中断新长按。用故意把取消当结束的反例验证测试能失败。
+2. 再考虑复用 `TouchSignals.Classify`，避免逐事件反射和字符串匹配。用 `Unknown / Active / Released / Cancelled` 明确区分手势状态，由一处决定并执行复位。保留独立开关和冷启动行为。
 
 ### EN 1335
 
@@ -60,11 +69,21 @@ Only startup file overrides are cached. The guard (default on) and tool-end rese
 
 Run 51815073870 failed on the first guard opt-out with 1.33.4. Replay checks settings and enqueue state, not the toolbar or Android UI. **Draft; device verification pending.** Match DLL and patch logs. Without forced flags, keep reset off and switch guard on → off → on in one map. Release over UI, pan and immediately hold again. Repeat with reset alone.
 
+**Review: unverified risk; refactor not implemented.** Three cleanup paths in `Process_Postfix` overlap. `ToolEnd` and `ToolCancel` share `_toolEndSeen`, so forced cleanup may call `End()` on cancellation if the toolbar is still active. The 15 checks in assertion 11 stop at enqueue state and do not demonstrate an unintended action on Android.
+
+1. First replay processing and count `End()` and `Cancel()` calls. Cancellation must never call `End()`, each gesture may finish at most once, and an old release must not interrupt a new hold. Require a deliberately misrouted cancellation to fail the test.
+2. Then consider reusing `TouchSignals.Classify` instead of per-event reflection and string comparisons. Represent `Unknown / Active / Released / Cancelled` explicitly and centralize the reset decision and execution. Preserve independent switches and cold-start behavior.
+
 ### RU 1335
 
 Кешируются только принудительные настройки из файлов запуска. Защита (по умолчанию включена) и сброс при отпускании (выключен) переключаются независимо. Новый жест отменяет отложенный сброс предыдущего. Смена карты отслеживается и при отключённой защите, чтобы её включение не вызывало повторный сброс.
 
 Версия 1.33.4 не прошла первое отключение защиты в запуске 51815073870. Проверены настройки и состояние очереди, но не панель инструментов и не интерфейс Android. **Черновик, нужна проверка на устройстве.** Сверьте DLL и журнал патчей. Без принудительных флагов отключите сброс и на одной карте включите, выключите и снова включите защиту. Отпустите палец над интерфейсом, сдвиньте карту и сразу начните новое удержание. Повторите только со сбросом.
+
+**Ревью: риск не подтверждён, рефакторинг не выполнен.** В `Process_Postfix` три пути сброса частично дублируются. `ToolEnd` и `ToolCancel` используют общий флаг `_toolEndSeen`. Если панель всё ещё активна, принудительный сброс при отмене может вызвать `End()`. Все 15 проверок блока 11 заканчиваются на этапе постановки в очередь и не доказывают ошибочное действие на Android.
+
+1. Сначала проверить обработку очереди и подсчитать вызовы `End()` и `Cancel()`. Отмена не должна вызывать `End()`, жест должен завершаться не более одного раза, а старое отпускание не должно прерывать новое удержание. Тест должен выявлять намеренную подмену отмены завершением.
+2. Затем рассмотреть `TouchSignals.Classify` вместо рефлексии и сравнения строк при каждом событии. Явно различать `Unknown / Active / Released / Cancelled` и выполнять сброс в одном месте. Сохранить независимость переключателей и поведение при холодном запуске.
 
 ## 1.33.4 — signal-only finger gate
 
