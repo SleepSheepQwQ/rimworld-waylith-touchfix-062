@@ -663,11 +663,13 @@ namespace Host
 
         // ---------------------------------------------------------------- assert 5
 
-        // The new guard must actually be compiled into the mod assembly with its patch methods.
+        // The guard must actually be compiled into the mod assembly with its patch methods.
+        // 1.33.0 drops the per-frame watchdog (Advance_Postfix) and its registration, so only
+        // the Process/Move hooks are asserted here.
         static int CheckGuardRegistrations()
         {
             Console.WriteLine();
-            Console.WriteLine("=== ASSERT 5 (hard): ColdStartGestureGuard present with its patch methods ===");
+            Console.WriteLine("=== ASSERT 5 (hard): ColdStartGestureGuard present with its patch methods (watchdog dropped) ===");
             int bad = 0;
             Module mod = null;
             foreach (var m in Mods) if (m.Name == "WTIOUnifiedTouchFix") { mod = m; break; }
@@ -683,7 +685,6 @@ namespace Host
             if (!hasType) bad++;
             string[][] methods =
             {
-                new[] { "AgentTouchFix.ColdStartGestureGuard", "Advance_Postfix" },
                 new[] { "AgentTouchFix.ColdStartGestureGuard", "Process_Postfix" },
                 new[] { "AgentTouchFix.ColdStartGestureGuard", "Move_Prefix" },
             };
