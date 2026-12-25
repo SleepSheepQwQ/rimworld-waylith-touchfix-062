@@ -112,7 +112,8 @@ namespace Host
 
                     if (overflow)
                     {
-                        using var queue = new MobileQueueReplay(port, enqueue);
+                        var observe = guard.GetMethod("Enqueue_Postfix", Static).CreateDelegate<Action<int, bool>>();
+                        using var queue = new MobileQueueReplay(port, enqueue, observe);
                         Start(false, true, stuck: false);
                         queue.Fill(127);
                         queue.Terminal("ToolEnd", 128, "ToolEnd");
@@ -137,6 +138,38 @@ namespace Host
                         queue.ProcessCancel(wasBlocked: true);
                         Expect("full queue, rewritten cancel skipped by PortUI", 0, 1, available: true);
                         Expect("next frame does not repeat overflow", 0, 1, available: true);
+
+                        Start(false, true, stuck: false);
+                        queue.Fill(128);
+                        queue.Terminal("ToolEnd", 1, "ToolCancel", observe: false);
+                        queue.ProcessCancel(wasBlocked: true);
+                        process(true);
+                        if (!Calls(1, 0) || Calls(0, 1))
+                            throw new InvalidOperationException("Missing observer did not expose the wrong End");
+                        Console.WriteLine("  [PASS] negative control: skipping the observer reproduces End=1 Cancel=0");
+
+                        Start(true, true, stuck: false);
+                        queue.Fill(128);
+                        queue.Terminal("ToolEnd", 1, "ToolCancel");
+                        queue.Terminal("ToolEnd", 2, "ToolEnd");
+                        queue.ProcessCancel(wasBlocked: true);
+                        Expect("both switches, overflow dominates trailing end", 0, 1, available: true);
+
+                        Start(true, true);
+                        queue.Fill(128);
+                        queue.Terminal("ToolEnd", 1, "ToolCancel");
+                        queue.Send("ToolBegin");
+                        queue.Discard(); // simulate the subsequent hold, not a live map hit test
+                        Expect("new tool supersedes overflow", 0, 0, held: true, available: true);
+                        queue.Terminal("ToolEnd", 1, "ToolEnd");
+                        queue.Discard();
+                        Expect("next tool releases normally", 1, 0);
+
+                        Start(true, false, stuck: false);
+                        queue.Fill(128);
+                        queue.Terminal("ToolEnd", 1, "ToolCancel");
+                        queue.ProcessCancel(wasBlocked: true);
+                        Expect("guard alone does not opt into tool reset", 0, 0, available: true);
                         return true;
                     }
 

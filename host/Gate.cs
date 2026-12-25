@@ -690,8 +690,7 @@ namespace Host
         // ---------------------------------------------------------------- assert 5
 
         // The guard must actually be compiled into the mod assembly with its patch methods.
-        // 1.33.0 drops the per-frame watchdog (Advance_Postfix) and its registration, so only
-        // the Process/Move hooks are asserted here.
+        // This checks compiled entry points and a bootstrap reference, not Harmony attachment.
         static int CheckGuardRegistrations()
         {
             Console.WriteLine();
@@ -711,6 +710,8 @@ namespace Host
             if (!hasType) bad++;
             string[][] methods =
             {
+                new[] { "AgentTouchFix.ColdStartGestureGuard", "Enqueue_Prefix" },
+                new[] { "AgentTouchFix.ColdStartGestureGuard", "Enqueue_Postfix" },
                 new[] { "AgentTouchFix.ColdStartGestureGuard", "Process_Postfix" },
                 new[] { "AgentTouchFix.ColdStartGestureGuard", "Move_Prefix" },
             };
@@ -720,6 +721,9 @@ namespace Host
                 Console.WriteLine("  " + (found ? "[PASS]" : "[FAIL]") + " method " + mm[0] + "." + mm[1]);
                 if (!found) bad++;
             }
+            bool observer = TypeMentions(mod, "AgentTouchFix.Bootstrap", "Enqueue_Postfix");
+            Console.WriteLine("  " + (observer ? "[PASS]" : "[FAIL]") + " bootstrap references Enqueue_Postfix");
+            if (!observer) bad++;
             LastRegOk = bad == 0;
             return bad;
         }

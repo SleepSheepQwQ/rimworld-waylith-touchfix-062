@@ -365,7 +365,7 @@ namespace AgentTouchFix
         internal const string HarmonyId = "sleepsheep.waylith.wtio";
         // Printed in the bootstrap log line (About.xml modVersion). AssemblyVersion is frozen
         // at 1.28.0.0, so reading it would misreport the mod version.
-        internal const string ModVersion = "1.33.6";
+        internal const string ModVersion = "1.33.7";
         internal static readonly HarmonyLib.Harmony H = new HarmonyLib.Harmony(HarmonyId);
 
         // Failed-patch labels surfaced in the bootstrap summary (in-game dialog names the culprit).
@@ -481,9 +481,10 @@ namespace AgentTouchFix
                 () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Enqueue"),
                 MI(typeof(EdgeScrollFix), "Enqueue_Prefix"), null, -1, ref ok, ref skipped, ref failed);
 
-            Add("PortUI.MobileTouchInput.Enqueue",
+            Add("PortUI.MobileTouchInput.Enqueue (gesture + queue)",
                 () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Enqueue"),
-                MI(typeof(ColdStartGestureGuard), "Enqueue_Prefix"), null, -1, ref ok, ref skipped, ref failed);
+                MI(typeof(ColdStartGestureGuard), nameof(ColdStartGestureGuard.Enqueue_Prefix)),
+                MI(typeof(ColdStartGestureGuard), nameof(ColdStartGestureGuard.Enqueue_Postfix)), -1, ref ok, ref skipped, ref failed);
 
             Add("Ports1de.TouchGestureEngine.Move",
                 () => Refl.M(Refl.TPrefer("PortUI", "Ports1de.TouchGestureEngine"), "Move"),

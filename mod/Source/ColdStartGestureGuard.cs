@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.IO;
 using System.Reflection;
 using HarmonyLib;
@@ -11,7 +12,7 @@ namespace AgentTouchFix
     ///
     /// Root cause (evidence-backed, see docs/DIAGNOSIS-062.md): on 0.0.62 the touch layer can drop
     /// ToolEnd/Up - a release landing in the UI zone is Blocked, a popup breaks the batch and drops
-    /// the whole batch, or a full queue silently drops. drawingTool/blockedTool and
+    /// the whole batch, or a full queue replaces a tool terminal with ToolCancel. drawingTool/blockedTool and
     /// ContextualActionToolbar then never reset, the routing layer keeps synthesising a held left
     /// button, and Selector.dragBox never clears (its only normal reset is mouseUp) - so the
     /// selection rectangle recomputes from the fixed anchor every frame and "spreads" with the
@@ -212,6 +213,44 @@ namespace AgentTouchFix
             }
             catch { }
             return true;
+        }
+
+        // 0.0.62 returns true for BOTH an appended End and an overflow that
+        // replaces the entire queue with one Cancel. Observe the result, not
+        // a guessed capacity. Only an opt-in End needs this read.
+        internal static void Enqueue_Postfix(int signal, bool __result)
+        {
+            if (!__result || !_pendingToolReset || _gesture != GestureState.Released
+                || TouchSignals.Classify(signal) != TouchSignalKind.ToolEnd) return;
+            try
+            {
+                object gate = QueueView.Gate;
+                IList queue = QueueView.Commands;
+                if (gate == null || queue == null) return;
+                object command;
+                lock (gate)
+                {
+                    if (queue.Count != 1) return;
+                    command = queue[0];
+                }
+                // TouchCommand is a readonly struct. Reflect on our copy outside
+                // the game's lock; don't re-arm a consumed or superseded signal.
+                object kind = QueueView.Kind?.GetValue(command);
+                if (kind != null && TouchSignals.Classify(Convert.ToInt32(kind)) == TouchSignalKind.ToolCancel
+                    && _pendingToolReset && _gesture == GestureState.Released)
+                    _gesture = GestureState.Cancelled;
+            }
+            catch (Exception error) { Refl.Err("tool queue observation: " + error.Message); }
+        }
+
+        // Both fields are static readonly in MobileTouchInput. Resolve them
+        // lazily so normal input and guard-only sessions pay no lookup cost.
+        private static class QueueView
+        {
+            private static readonly Type Input = MobileInput();
+            internal static readonly object Gate = Refl.F(Input, "gate")?.GetValue(null);
+            internal static readonly IList Commands = Refl.F(Input, "queue")?.GetValue(null) as IList;
+            internal static readonly PropertyInfo Kind = Refl.Prop(Input?.Assembly.GetType("Ports1de.TouchCommand"), "Kind");
         }
 
         // Consume a terminal exactly once. Leave an active gesture latched
