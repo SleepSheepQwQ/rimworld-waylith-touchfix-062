@@ -89,12 +89,12 @@ jobs:
         uses: actions/cache@v4
         with:
           path: dlls/0.0.62
-          key: wtio-dlls-v0.0.62-windowing
-          restore-keys: wtio-dlls-v0.0.62
+          key: wtio-dlls-v0.0.62-windowing-host-gui
+          restore-keys: wtio-dlls-v0.0.62-windowing
 
-      - name: Fetch runtime DLLs
+      - name: Fetch runtime and managed GUI dependencies
         if: steps.dlls.outputs.cache-hit != 'true'
-        run: bash ci/fetch-dlls.sh v0.0.62 dlls/0.0.62
+        run: bash ci/fetch-dlls.sh v0.0.62 dlls/0.0.62 host
 
       - name: Download mod artifact
         uses: actions/download-artifact@v4

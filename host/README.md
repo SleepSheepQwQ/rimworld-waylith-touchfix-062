@@ -5,9 +5,11 @@
 
 Stage the packaged `WTIOUnifiedTouchFix.dll` alongside the runtime DLLs in `dlls/0.0.62`.
 The host references `Waylith.Windowing.dll` to construct real stack-only pointer events.
+Reading `UnityEngine.Event.type` initializes `GUI` and its skin. The `host` fetch profile adds the managed graphics dependencies for this path, not native rendering or a GPU test.
 It does not start the game or attach Harmony to a running Android process.
 
 ```bash
+bash ci/fetch-dlls.sh v0.0.62 dlls/0.0.62 host
 dotnet run --project host/Host.csproj -c Release -- dlls/0.0.62
 echo $?                                                     # 0 pass / 1 assertion failed / 2 harness could not run
 ```
