@@ -71,13 +71,7 @@ namespace AgentTouchFix
             try
             {
                 Assembly[] asms = GetAssemblies();
-                List<Type> candidates = new List<Type>();
-                for (int i = 0; i < asms.Length; i++)
-                {
-                    Type[] types = LoadableTypes(asms[i]);
-                    for (int j = 0; j < types.Length; j++)
-                        if (MatchesBridge(types[j])) candidates.Add(types[j]);
-                }
+                List<Type> candidates = new List<Type>(FindBridges());
 
                 if (candidates.Count == 0)
                 {
@@ -234,6 +228,21 @@ namespace AgentTouchFix
             if (open == null || !open.IsGenericMethodDefinition) return null;
             try { return open.MakeGenericMethod(typeArgs); }
             catch { return null; }
+        }
+
+        // Resolver used by the host assertion (assert 7): returns every type that matches the
+        // bridge signature across all loaded assemblies. Internal so reflection can invoke it.
+        internal static Type[] FindBridges()
+        {
+            Assembly[] asms = GetAssemblies();
+            List<Type> candidates = new List<Type>();
+            for (int i = 0; i < asms.Length; i++)
+            {
+                Type[] types = LoadableTypes(asms[i]);
+                for (int j = 0; j < types.Length; j++)
+                    if (MatchesBridge(types[j])) candidates.Add(types[j]);
+            }
+            return candidates.ToArray();
         }
 
         // ---- bridge discovery (signature-only, no namespace/type-name hardcoding) ----
