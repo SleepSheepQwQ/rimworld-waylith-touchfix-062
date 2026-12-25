@@ -365,7 +365,7 @@ namespace AgentTouchFix
         internal const string HarmonyId = "sleepsheep.waylith.wtio";
         // Printed in the bootstrap log line (About.xml modVersion). AssemblyVersion is frozen
         // at 1.28.0.0, so reading it would misreport the mod version.
-        internal const string ModVersion = "1.33.1";
+        internal const string ModVersion = "1.33.2";
         internal static readonly HarmonyLib.Harmony H = new HarmonyLib.Harmony(HarmonyId);
 
         // Failed-patch labels surfaced in the bootstrap summary (in-game dialog names the culprit).
@@ -436,6 +436,14 @@ namespace AgentTouchFix
                 () => Refl.M(Refl.TPrefer("Assembly-CSharp", "Verse.WindowStack"), "WindowStackOnGUI"),
                 MI(typeof(TouchUiPatches), "WindowStackDrawn_Prefix"), null,
                 -1, ref ok, ref skipped, ref failed);
+
+            MethodInfo cameraPrefix = MI(typeof(TouchUiPatches), "CameraOnGUI_Prefix");
+            Add("Verse.CameraDriver.CameraDriverOnGUI",
+                () => Refl.M(Refl.TPrefer("Assembly-CSharp", "Verse.CameraDriver"), "CameraDriverOnGUI"),
+                cameraPrefix, null, -1, ref ok, ref skipped, ref failed);
+            Add("RimWorld.Planet.WorldCameraDriver.WorldCameraDriverOnGUI",
+                () => Refl.M(Refl.TPrefer("Assembly-CSharp", "RimWorld.Planet.WorldCameraDriver"), "WorldCameraDriverOnGUI"),
+                cameraPrefix, null, -1, ref ok, ref skipped, ref failed);
 
             Add("Verse.FloatMenu.SetInitialSizeAndPosition",
                 () => Refl.M(Refl.TPrefer("Assembly-CSharp", "Verse.FloatMenu"), "SetInitialSizeAndPosition"),

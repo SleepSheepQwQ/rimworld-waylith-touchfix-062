@@ -38,7 +38,9 @@ namespace AgentTouchFix
         private static bool _blockCurrentBatch;
 
         private static bool _regionsResolved;
-        private static MethodInfo _mUiRegions;
+        private static Func<Rect[]> _uiRegions;
+        private static Func<bool> _touchMode;
+        private static bool _cameraGuardLogged;
 
         // Window rects painted recently. A vanilla button can close its own window during the
         // same GUI pass in which the finger lifts, before the queued TapSignal is processed on
@@ -433,19 +435,41 @@ namespace AgentTouchFix
             return false;
         }
 
-        private static bool IsInPortUiRegions(Vector2 point)
+        internal static bool CameraOnGUI_Prefix()
+        {
+            try
+            {
+                UnityEngine.Event current = UnityEngine.Event.current;
+                if (current == null || current.type != EventType.ScrollWheel || current.delta.y == 0f
+                    || !TouchFixSettingsMod.TouchUiFixEnabled || !IsInPortUiRegions(current.mousePosition, true))
+                    return true;
+
+                if (!_cameraGuardLogged && Refl.LoggingEnabled)
+                {
+                    _cameraGuardLogged = true;
+                    Refl.Info("touch UI: skipped camera wheel over a PortUI region");
+                }
+                return false;
+            }
+            catch { return true; }
+        }
+
+        private static bool IsInPortUiRegions(Vector2 point, bool requireTouchMode = false)
         {
             if (!_regionsResolved)
             {
                 _regionsResolved = true;
                 Type controls = Refl.TPrefer("PortUI", "PortUI.LegacyMobileControls");
-                _mUiRegions = Refl.M(controls, "UiRegions");
-                if (_mUiRegions == null)
+                _uiRegions = Refl.M(controls, "UiRegions")?.CreateDelegate<Func<Rect[]>>();
+                if (_uiRegions == null)
                     Refl.Warn("LegacyMobileControls.UiRegions not found; touch UI guard checks Window rects only");
+                _touchMode = Refl.M(controls, "get_TouchMode")?.CreateDelegate<Func<bool>>();
+                if (_touchMode == null)
+                    Refl.Warn("LegacyMobileControls.TouchMode not found; camera wheel guard disabled");
             }
-            if (_mUiRegions == null) return false;
+            if (_uiRegions == null || (requireTouchMode && _touchMode?.Invoke() != true)) return false;
 
-            Rect[] regions = _mUiRegions.Invoke(null, null) as Rect[];
+            Rect[] regions = _uiRegions();
             if (regions == null) return false;
             for (int i = 0; i < regions.Length; i++)
             {

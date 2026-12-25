@@ -7,6 +7,10 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Runtime.CompilerServices;
 using Waylith.Windowing;
+using GuiEvent = UnityEngine.Event;
+using GuiEventType = UnityEngine.EventType;
+using GuiRect = UnityEngine.Rect;
+using GuiPoint = UnityEngine.Vector2;
 
 namespace Host
 {
@@ -52,6 +56,7 @@ namespace Host
             fail += CheckGuardRegistrations();
             fail += CheckNoUnityEngineRef();
             fail += CheckWindowBridgeRelease();
+            fail += CheckCameraWheel();
             fail += CheckColdStartStructure();
 
             if (forceFail)
@@ -72,6 +77,7 @@ namespace Host
                               + " assert5=" + Status(LastRegOk) + "(registrations)"
                               + " assert6=" + Status(LastNoUnityOk) + "(no-UnityEngine)"
                               + " assert7=" + Status(LastWindowBridgeOk) + "(window-bridge)"
+                              + " assert8=" + Status(LastCameraWheelOk) + "(camera-wheel)"
                               + " assert9=" + Status(LastColdStartOk) + "(cold-start-structure)"
                               + " selftest=" + (selfBroken == 0 ? "PASS" : "BROKEN"));
             Console.WriteLine(fail == 0 ? "RESULT: PASS" : "RESULT: FAIL (" + fail + " failing assertion(s))");
@@ -86,6 +92,7 @@ namespace Host
         static bool LastRegOk;
         static bool LastNoUnityOk;
         static bool LastWindowBridgeOk;
+        static bool LastCameraWheelOk;
         static bool LastColdStartOk;
 
         // ---------------------------------------------------------------- self test
@@ -814,6 +821,81 @@ namespace Host
                 }
                 finally { sink.SetValue(null, queue); }
                 LastWindowBridgeOk = true;
+                return 0;
+            }
+            catch (Exception error)
+            {
+                Console.WriteLine("  [FAIL] " + error);
+                return 1;
+            }
+        }
+
+        static int CheckCameraWheel()
+        {
+            Console.WriteLine("=== ASSERT 8 (hard): PortUI wheel ownership and camera prefix replay ===");
+            LastCameraWheelOk = false;
+            try
+            {
+                const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
+                Module game = Mods.Single(module => module.Name == "Assembly-CSharp");
+                if (!HasMethod(game, "Verse.CameraDriver", "CameraDriverOnGUI")
+                    || !HasMethod(game, "RimWorld.Planet.WorldCameraDriver", "WorldCameraDriverOnGUI"))
+                    throw new MissingMethodException("Map or world camera GUI entry point missing");
+
+                Assembly mod = Assembly.LoadFrom(Mods.Single(module => module.Name == "WTIOUnifiedTouchFix").File);
+                var prefix = mod.GetType("AgentTouchFix.TouchUiPatches", true)
+                    .GetMethod("CameraOnGUI_Prefix", flags).CreateDelegate<Func<bool>>();
+                FieldInfo settings = mod.GetType("AgentTouchFix.TouchFixSettingsMod", true).GetField("settings", flags);
+                Type controls = Assembly.LoadFrom(Mods.Single(module => module.Name == "PortUI").File)
+                    .GetType("PortUI.LegacyMobileControls", true);
+                FieldInfo regions = controls.GetField("regions", flags);
+                FieldInfo touch = controls.GetField("touch", flags);
+                float barHeight = (float)controls.GetField("BottomBarHeight").GetRawConstantValue();
+                object originalRegions = regions.GetValue(null);
+                object originalMode = touch.GetValue(null);
+                object originalSettings = settings.GetValue(null);
+                GuiEvent originalEvent = GuiEvent.current;
+
+                void Expect(string scenario, bool allowCamera, GuiEventType kind, float positionY, float deltaY)
+                {
+                    var input = new GuiEvent { type = kind, mousePosition = new GuiPoint(240, positionY),
+                        delta = new GuiPoint(deltaY == 0f ? 1f : 0f, deltaY) };
+                    GuiEvent.current = input;
+                    if (prefix() != allowCamera || !ReferenceEquals(GuiEvent.current, input) || input.type != kind
+                        || input.delta.y != deltaY || input.mousePosition.y != positionY)
+                        throw new InvalidOperationException(scenario + ": wrong camera decision or UI event modified");
+                    Console.WriteLine("  [PASS] " + scenario);
+                }
+
+                try
+                {
+                    float top = 540f - barHeight;
+                    touch.SetValue(null, true);
+                    regions.SetValue(null, new[] { new GuiRect(0, top, 960, barHeight) });
+                    Expect("bottom bar owns upward wheel", false, GuiEventType.ScrollWheel, top, -1);
+                    Expect("bottom bar owns downward wheel", false, GuiEventType.ScrollWheel, 539, 1);
+                    Expect("map immediately above bar", true, GuiEventType.ScrollWheel, top - 1, 1);
+                    Expect("horizontal scroll", true, GuiEventType.ScrollWheel, top, 0);
+                    Expect("drag over bar", true, GuiEventType.MouseDrag, top, 1);
+                    touch.SetValue(null, false);
+                    Expect("hardware mouse mode", true, GuiEventType.ScrollWheel, top, 1);
+                    touch.SetValue(null, true);
+                    regions.SetValue(null, new[] { new GuiRect(0, 0, 960, barHeight) });
+                    Expect("same count, old region gone", true, GuiEventType.ScrollWheel, top, 1);
+                    Expect("new region owns wheel", false, GuiEventType.ScrollWheel, 10, 1);
+                    object disabled = Activator.CreateInstance(settings.FieldType);
+                    settings.FieldType.GetField("touchUiFixEnabled").SetValue(disabled, false);
+                    settings.SetValue(null, disabled);
+                    Expect("touch UI protection off", true, GuiEventType.ScrollWheel, 10, 1);
+                }
+                finally
+                {
+                    GuiEvent.current = originalEvent;
+                    settings.SetValue(null, originalSettings);
+                    touch.SetValue(null, originalMode);
+                    regions.SetValue(null, originalRegions);
+                }
+                LastCameraWheelOk = true;
                 return 0;
             }
             catch (Exception error)

@@ -8,6 +8,9 @@
     <RootNamespace>Host</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="UnityStubs">
+      <HintPath>$(MSBuildThisFileDirectory)../dlls/0.0.62/UnityStubs.dll</HintPath>
+    </Reference>
     <Reference Include="Waylith.Windowing">
       <HintPath>$(MSBuildThisFileDirectory)../dlls/0.0.62/Waylith.Windowing.dll</HintPath>
     </Reference>

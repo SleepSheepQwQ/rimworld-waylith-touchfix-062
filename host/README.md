@@ -23,6 +23,7 @@ show that the exit code (not the log text) is what turns the job red.
 | 2 | info | Walks the `UnityEngine.GUI::DrawTextureWithTexCoords` call chain (depth 3) and reports every read of the GUI event phase (`Event.current` / `Event.current.type`, `CheckOnGUI`) with the enum value it is compared against. Never fails the run. |
 | 3 | hard (list) | Enumerates every method in every module that references `Waylith.Rendering.MeshDrawSubmission::Enqueue` (calls, `ldftn`/`ldvirtftn`), with call-site counts. Empty list → `FAIL` (the queue would be dead code). |
 | 7 | hard | Require the mod resolver to find the real bridge. Invoke the packaged hooks with typed pointer events and capture synthetic button releases instead of sending input. Missing bindings, missed releases, duplicates, and cross-pointer releases fail the run. |
+| 8 | hard | Check both camera GUI targets and replay the packaged prefix against `UnityEngine.Event` from `UnityStubs.dll` and the runtime PortUI region array. Check both wheel signs, the bar boundary, mouse mode, horizontal scroll, drag, region replacement, and opt-out. The UI event must remain usable. |
 
 A mutation self-test runs first: the assert-1 rule is fed a mutated call graph
 (`DrawMeshNow`, `Internal_DrawMesh`, `Enqueue`, empty) and must reject each one. If it does not,
