@@ -13,9 +13,10 @@ namespace Host
     {
         const BindingFlags Static = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
 
-        public static bool Run(string modPath, string portPath)
+        public static bool Run(string modPath, string portPath, bool overflow)
         {
-            Console.WriteLine("=== ASSERT 12 (hard): post-Process toolbar calls ===");
+            Console.WriteLine(overflow ? "=== ASSERT 13 (hard): PortUI queue overflow ==="
+                                       : "=== ASSERT 12 (hard): post-Process toolbar calls ===");
             var context = new AssemblyLoadContext("toolbar-replay", isCollectible: true);
             try
             {
@@ -108,6 +109,36 @@ namespace Host
                     if (!ReferenceEquals(Verse.Find.MapUI, map) || !ReferenceEquals(Verse.Find.Selector.dragBox, box))
                         throw new InvalidOperationException("Wrong map or selector");
                     settings.SetValue(null, options);
+
+                    if (overflow)
+                    {
+                        using var queue = new MobileQueueReplay(port, enqueue);
+                        Start(false, true, stuck: false);
+                        queue.Fill(127);
+                        queue.Terminal("ToolEnd", 128, "ToolEnd");
+                        queue.Discard(); // don't execute the filler taps against an uninitialized map
+                        Expect("last free slot, simulated missed release", 1, 0, available: true);
+
+                        Start(false, true, stuck: false, selected: false);
+                        queue.Fill(128);
+                        queue.Terminal("ToolEnd", 1, "ToolCancel");
+                        queue.ProcessCancel(wasBlocked: false);
+                        Expect("overflow already cancelled by PortUI", 0, 0, available: true);
+
+                        Start(false, true, stuck: false);
+                        queue.Fill(128);
+                        queue.Terminal("ToolCancel", 1, "ToolCancel");
+                        queue.ProcessCancel(wasBlocked: true);
+                        Expect("full queue, explicit cancel skipped by PortUI", 0, 1, available: true);
+
+                        Start(false, true, stuck: false);
+                        queue.Fill(128);
+                        queue.Terminal("ToolEnd", 1, "ToolCancel");
+                        queue.ProcessCancel(wasBlocked: true);
+                        Expect("full queue, rewritten cancel skipped by PortUI", 0, 1, available: true);
+                        Expect("next frame does not repeat overflow", 0, 1, available: true);
+                        return true;
+                    }
 
                     Start(false, true, stuck: false);
                     Send("ToolBegin", "ToolCancel");
