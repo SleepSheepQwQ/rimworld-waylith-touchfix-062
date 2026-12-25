@@ -41,7 +41,16 @@ The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/
 
 [中文](#zh-1333) · [English](#en-1333) · [Русский](#ru-1333)
 
+**2026-12-25** · `release/062` · [15f56ef](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/commit/15f56efd4f2eb96003d4a59d1d3f02f62e83bafe) · [CI 51797418622](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/actions/runs/51797418622) · `build-mod` PASS · `host` PASS · `assert10` 12/12
+
+| 1.33.3 | SHA-256 |
+|---|---|
+| `WTIOUnifiedTouchFix-1.33.3.zip` | `a35964337fbba405b3906196606fb6215d61dc9f27ae7da0cbe7dd5e1560e606` |
+| `WTIOUnifiedTouchFix.dll` | `e890483318739cd78301b8f25fd5ea08c0f0fef9d6696d2642951fd3a8009b82` |
+
 ### ZH 1333
+
+**进度：CI 通过，待真机验收。** `v1.33.3` 仍为未发布草稿，归档与 CI 产物哈希一致。宿主回放中，关闭守卫可复现残留框选，开启后在空闲重绘时清除。下一步先核对已安装 DLL 哈希及 Harmony 挂载，再分别验证跨界面抬手和底栏误缩放。若框选残留且 `mb=true` 持续不变，另查宿主释放路径。
 
 0.0.62 的 `Event.Use()` 会把 `rawType` 也改为 `Used`。如果界面先消费抬手，`Selector.HandleMapClicks` 就可能看不到 `MouseUp`。`DragBox` 保存地图坐标，镜头移动时起点可以投影到屏外，不能凭这一点判断拖动已结束。定向分析：Actions `51795417802`。
 
@@ -51,6 +60,8 @@ The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/
 
 ### EN 1333
 
+**Status: CI passed; device verification pending.** `v1.33.3` remains an unpublished draft matching the CI archive. In host replay, the stale box persisted with the guard off and cleared on idle repaint with it on. Next, verify the installed DLL hash and Harmony attachment, then test release over UI separately from bottom-bar zoom. If the box persists with `mb=true`, investigate the host release path.
+
 In 0.0.62 `Event.Use()` changes `rawType` to `Used`, so a UI-consumed release may never reach `Selector.HandleMapClicks` as `MouseUp`. The anchor is a map point: panning can project it off screen even during a valid drag. See Actions `51795417802`.
 
 In touch mode the stuck-gesture guard clears only `selector.dragBox.active` on a repaint with no held left button and neither button edge. It never injects input or selects objects. A missing release that leaves input held is intentionally not handled. Optional trace fields: map X/Z in `dragStart`, left release edge in `mbUp`.
@@ -58,6 +69,8 @@ In touch mode the stuck-gesture guard clears only `selector.dragBox.active` on a
 On device, compare guard on/off: hold on the map, drag over UI, release and pan. Check for a leftover box, then test taps, double clicks and held selection. Assertion 10 does not run the full game or attach Harmony on Android.
 
 ### RU 1333
+
+**Статус: CI пройден, проверка на устройстве впереди.** `v1.33.3` остаётся неопубликованным черновиком, хеш архива совпадает с CI. На стенде без защиты рамка оставалась, а с защитой исчезала при перерисовке без ввода. Далее сверить хеш установленной DLL и подключение Harmony, отдельно проверить отпускание над интерфейсом и масштабирование на нижней панели. Если рамка остаётся при постоянном `mb=true`, проверить обработку отпускания в хосте.
 
 В 0.0.62 `Event.Use()` меняет и `rawType` на `Used`. Если интерфейс обработал отпускание, `Selector.HandleMapClicks` может не увидеть `MouseUp`. Начало рамки хранится в координатах карты и при перемещении камеры может оказаться за экраном даже во время обычного выделения. Анализ: Actions `51795417802`.
 
