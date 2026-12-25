@@ -123,9 +123,10 @@ next to the game DLLs):
 
 ## 7. Build & CI
 
-`ci` workflow `build-mod` compiles `mod/AgentTouchFix.csproj` (Release) and stages the mod;
-`host` workflow runs `host/Gate.cs` over the real DLLs. Results recorded in the commit /
-CI runs (see branch `fix/062-coldstart-guard`).
+The `ci` workflow `build-mod` compiles `mod/AgentTouchFix.csproj` (Release) and stages the mod;
+the `host` job runs `host/Gate.cs` over the real DLLs. Commit `99dd306` on `release/062`
+was verified by CI run `51808699300`: both `build-mod` and `host` passed, including asserts 1–10.
+The resulting 1.33.4 archive is a candidate only; it has not been installed or launched on Android.
 
 ## 8. Remaining device-verification list
 

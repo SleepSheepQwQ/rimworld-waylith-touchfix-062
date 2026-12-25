@@ -39,6 +39,55 @@ The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/
 
 ## 1.33.4 — signal-only finger gate
 
+[中文](#zh-1334) · [English](#en-1334) · [Русский](#ru-1334)
+
+**2026-12-25** · `release/062` · [99dd306](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/commit/99dd306d0a8bf5e6d555b544891d18e5ac7aa737) · [CI 51808699300](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/actions/runs/51808699300) · `build-mod` PASS · `host` PASS · asserts 1–10 PASS
+
+| 1.33.4 | SHA-256 |
+|---|---|
+| `WTIOUnifiedTouchFix-1.33.4.zip` | `070e4b5436b2a586848c6cfc02b4b07e99f65507bfca5592b2ca02a7da010029` |
+| `WTIOUnifiedTouchFix.dll` | `6b5ba6523bc670466b726bff4965914f7df15947cd5d94e18d05ff2426b6045d` |
+
+### ZH 1334
+
+**进度：CI 通过，候选包已生成，待真机验收。** 这一版撤掉了不安全的
+`UnityEngine.Input.touchCount` 运行时兜底：0.0.62 随包的 `UnityStubs.Input.touchCount`
+实现固定返回 `0`，不能用来判断真实手指是否仍按住。守卫现在只信
+`MobileTouchInput.Enqueue` 的 Cursor/终止信号计数；未看到终止信号前保持 fail-open，不会
+打断长按或双指手势。CI 主机回放与打包均通过，包已同步到设备共享下载目录；尚未安装或启动游戏。
+
+真机下一步：先核对 DLL 哈希和 Harmony 挂载，再分别对照守卫开/关测试跨 UI 抬手、底栏上下滑、
+长按框选、双击、双指缩放和硬件鼠标。1.33.4 是策略修正，不把 CI 回放当成 Android 画面验收。
+
+### EN 1334
+
+**Status: CI passed; candidate packaged; device verification pending.** This version removes the
+unsafe runtime `UnityEngine.Input.touchCount` fallback: the shipped 0.0.62
+`UnityStubs.Input.touchCount` getter is a constant `0`, so it cannot prove that a real finger is
+gone. The guard now trusts only the `MobileTouchInput.Enqueue` Cursor/terminal signal count and
+fails open until a terminal signal is observed, preserving held and two-finger gestures. Build and
+host replay passed; the archive was copied to the device shared download directory. The game was
+not installed or started.
+
+On device, first match the DLL hash and Harmony attachment, then compare guard on/off for release
+over UI, bottom-bar swipes, held selection, double taps, pinch zoom and hardware mouse input.
+This is a policy correction; CI replay is not Android rendering validation.
+
+### RU 1334
+
+**Статус: CI пройден, кандидат собран, проверка на устройстве впереди.** В этой версии удалён
+небезопасный запасной путь через `UnityEngine.Input.touchCount`: в поставляемом `UnityStubs` для
+0.0.62 геттер всегда возвращает `0` и не доказывает, что палец действительно отпущен. Защита
+теперь доверяет только счётчику сигналов Cursor/завершения из `MobileTouchInput.Enqueue` и
+остаётся fail-open до получения завершающего сигнала, не обрывая удержание и жест двумя пальцами.
+Сборка и хостовое воспроизведение прошли; архив скопирован в общую папку загрузок устройства.
+Игра не устанавливалась и не запускалась.
+
+На устройстве сначала сверить хеш DLL и подключение Harmony, затем сравнить режимы защиты при
+отпускании над интерфейсом, свайпах по нижней панели, длительном выделении, двойном нажатии,
+масштабировании двумя пальцами и работе аппаратной мыши. Это исправление политики; CI не заменяет
+проверку отрисовки на Android.
+
 The previous theory proposed using `UnityEngine.Input.touchCount` as a rescue when the
 PortUI down-count is stuck. Host evidence disproves that as a safe default: the shipped
 `UnityStubs.Input.touchCount` getter is a constant `0`, so wiring it into the gate could
