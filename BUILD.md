@@ -12,7 +12,7 @@ Current build and verification record for the Waylith Android port (target 0.0.6
 | packageId | `sleepsheep.waylith.wtio` |
 | Project | `mod/AgentTouchFix.csproj` (legacy project filename) |
 | Assembly | `WTIOUnifiedTouchFix.dll` |
-| Version | `1.33.6` (candidate) |
+| Version | `1.33.7` (candidate) |
 | Target | RimWorld 1.7 / Waylith Android `0.0.62` (`com.ports1de.waylith`) |
 | License | MIT |
 
@@ -38,6 +38,39 @@ WTIOUnifiedTouchFix/Languages/{English,ChineseSimplified,Russian}/Keyed/WTIO_Uni
 ```
 
 The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/game assemblies staged into the mod.
+
+## 1.33.7 — preserve cancellation on queue overflow
+
+[中文](#zh-1337) · [English](#en-1337) · [Русский](#ru-1337)
+
+**2026-12-25** · `release/062` · [c60999e](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/commit/c60999e035462f4b2b0902e37c4c2441cc83197f) · [1.33.6 control](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/actions/runs/51829934075) · [stage](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/actions/runs/51830716649) · [release CI](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/actions/runs/51830924766)
+
+[Guard](mod/Source/ColdStartGestureGuard.cs) · [Queue replay](host/MobileQueueReplay.cs) · [Scenarios](host/ToolFinishReplay.cs) · [Test boundaries](host/README.md)
+
+`build-mod` PASS · `host` PASS · `assert2` INFO · `assert11` 15 checks · `assert12` 25 checks · `assert13` 26 checks
+
+| Release CI 51830924766 | SHA-256 |
+|---|---|
+| `WTIOUnifiedTouchFix-1.33.7.zip` | `d069cdf13f560034f8b3cba2356445568bf8ff74961abc602e11523e2ba3b35d` |
+| `WTIOUnifiedTouchFix.dll` | `192103ccf3d309efc1d56761d525256d2964e2432c78b6583901f3ea8ab6122c` |
+
+### ZH 1337
+
+1.33.6 已区分直接取消和抬手。1.33.7 处理另一种情况：队列已满时，游戏把 `ToolEnd` 换成唯一一条 `ToolCancel`，返回值仍为真。开启「抬手复位」时，补丁在入队后只读核对该命令。剩一个空位时仍按正常抬手处理。默认主守卫开，抬手复位关。
+
+断言 13 运行真实入队和取消批次处理，模拟活动工具栏。`blockedTool` 使游戏跳过取消时，旧版补发 `End()`，新版补发一次 `Cancel(false)`。**草稿，未验证 Android UI 或并发输入。**
+
+### EN 1337
+
+1.33.6 separated explicit cancellation from release. A full queue can also replace `ToolEnd` with a single `ToolCancel` while returning true. With tool-end reset enabled, 1.33.7 checks the actual command without modifying the queue. One free slot still admits a normal release. The guard defaults on and reset defaults off.
+
+Assertion 13 runs real enqueue and cancellation processing with a simulated active toolbar. When `blockedTool` skips cancellation, recovery now calls `Cancel(false)` once instead of `End()`. **Draft; Android UI and concurrent input remain unverified.**
+
+### RU 1337
+
+В 1.33.6 явная отмена уже отличалась от отпускания. При полной очереди игра заменяет `ToolEnd` единственной командой `ToolCancel`, но возвращает `true`. В 1.33.7 при включённом сбросе мод проверяет команду, не меняя очередь. Если осталось одно место, отпускание обрабатывается как обычно. По умолчанию защита включена, сброс выключен.
+
+Проверка 13 выполняет реальную постановку в очередь и обработку отмены с имитацией активной панели. Если `blockedTool` препятствует отмене, мод один раз вызывает `Cancel(false)` вместо `End()`. **Черновик; интерфейс Android и параллельный ввод не проверены.**
 
 ## 1.33.5 — live gesture switches
 

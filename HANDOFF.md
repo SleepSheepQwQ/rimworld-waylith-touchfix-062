@@ -1,8 +1,18 @@
-# AI 交接：WTIO 1.33.6（2026-12-25）
+# AI 交接：WTIO 1.33.7（2026-12-25）
 
 **从 `release/062` 继续，不是 `main`。** 目标为 RimWorld 1.7 / Waylith Android 0.0.62。当前是候选草稿，CI 已过，未安装、未做真机验收。后续直接更新本文件，交接只写中文。
 
-## 到了哪一步
+## 本阶段：满队列改写抬手
+
+[代码 c60999e](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/commit/c60999e035462f4b2b0902e37c4c2441cc83197f) · [阶段 CI](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/actions/runs/51830716649) · [发布分支 CI](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/actions/runs/51830924766) · [验证说明](BUILD.md#zh-1337)
+
+1. [旧版对照](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/actions/runs/51829934075)的 DLL 与 1.33.6 草稿一致（`29a7f5d5…a81759`）。只开抬手复位，真实 `MobileTouchInput.Enqueue` 在 127 条后接纳 `ToolEnd`，在 128 条后清空队列只留 `ToolCancel`，两次都返回真。真实 `Process(true)` 在 `blockedTool=true` 时清除阻塞却跳过工具栏取消。模拟工具栏仍活动且 `drawingTool=false`，补丁误调 `End=1 Cancel=0`，只有断言 13 失败。
+2. [守卫](mod/Source/ColdStartGestureGuard.cs)增加 `Enqueue_Postfix`。仅在待复位的 `ToolEnd` 入队返回真时，在原生 `gate` 锁内复制唯一命令，锁外核对 `Kind`。若确为 `ToolCancel`，把待处理释放改为取消，不写队列。原生已取消时补丁不重复处理。
+3. 两次 CI 的包内文件一致。发布分支断言 11/12/13 分别有 15/25/26 个通过检查点，断言 2 仅提供信息。相同阻塞场景为 `End=0 Cancel=1`，省略新后缀可复现旧错误。也检查了最后一个空位、显式取消、迟到抬手、新起手、下一帧和仅开守卫。
+
+[队列回放](host/MobileQueueReplay.cs)直接调用游戏 DLL，用原生 `released` 字段作标记，判断取消分支是否执行；[工具栏计数](host/ToolFinishReplay.cs)来自另一个加载上下文的替身。填充用的点击和后续起手没有在地图上执行。手动按顺序调用补丁，不代表 Android 已挂载，不证明真实玩家能触发该组合。**不要安装 `host/Probe`**。
+
+## 上阶段：1.33.6
 
 [代码 b9c5765](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/commit/b9c57654408281ab63202090a18ef47ce660602c) 已完成 `BUILD.md` 里 1.33.5 评审提出的处理阶段回放和复位重构。不要把那段历史评审当作待办。
 
@@ -13,20 +23,22 @@
 
 ## 下一步
 
-1. 先确认能否在真机重现“取消后工具栏仍活动”。未经用户同意不占前台、不强停、不换装。获准后备份配置，记录设备、图形后端、加载顺序、实际加载的 DLL 哈希、版本与挂载日志。
+1. 先确认能否在真机重现“取消后工具栏仍活动”。未经用户同意不占前台、不强停、不换装。获准后备份配置和旧模组，记录设备、图形后端、加载顺序和实际加载的 DLL 哈希。开启诊断时核对 `1.33.7 bootstrapping` 和 `patched PortUI.MobileTouchInput.Enqueue (gesture + queue)`。普通双指取消不能证明队列溢出。
 2. 排除 `agenttouchfix.guard`、`agenttouchfix.toolendreset` 启动文件覆盖。主守卫默认开，抬手复位默认关。先仅开复位，再双开、仅开守卫、双关对照。读档后拖动建造工具，用第二指打断；取消不应弹确认栏，正常抬手应正常显示。再试跨 UI 抬手、紧接长按、切图，记录画面和日志。发布前完成 [真机矩阵](BUILD.md#final-acceptance-still-required)。
-3. 若暂时不能上机，优先补队列溢出对照：0.0.62 的 `Enqueue` 在队列满 128 时可将工具终止信号改写为 `ToolCancel`，前缀看到的却是入参。当前回放没有覆盖这个转换。先取证，别把它当成已复现的真机故障。
+3. 若暂时不能上机，先查宿主调用线程，再做确定性交错回放：在原生 `Enqueue` 返回与补丁后缀之间插入 `Process` 排空或新起手。锁仅保护读取，未把入队、观察和消费合成原子操作；队列为空或不止一条时沿用原记录。先验证能否误补发或打断下一次长按，不要把并发风险写作真机结论。
 
 ## 核对交付物
 
 ```sh
-gh run view 51828399846 --json headSha,conclusion,jobs
-gh release view v1.33.6 --json isDraft,targetCommitish,assets
+gh run view 51830924766 --json headSha,conclusion,jobs
+gh release view v1.33.7 --json isDraft,targetCommitish,assets
+cd /sdcard/Download
+sha256sum -c WTIOUnifiedTouchFix-1.33.7.zip.sha256
 ```
 
-`/sdcard/Download/WTIOUnifiedTouchFix-1.33.6.zip` 来自上述发布分支运行，旁边有 `.sha256`。包名 `sleepsheep.waylith.wtio`。
+`/sdcard/Download/WTIOUnifiedTouchFix-1.33.7.zip` 与 GitHub 草稿均使用上述发布分支运行的 ZIP。包名 `sleepsheep.waylith.wtio`。重新构建后 ZIP 时间戳可能变化，不要用另一次运行的 ZIP 校验本次草稿。
 
 | 文件 | SHA-256 |
 |---|---|
-| ZIP | `f9105f004af8e71f2c5159f59dc3dc26974fde30ceedddff46a330dd1235d538` |
-| `WTIOUnifiedTouchFix.dll` | `29a7f5d5127458f03ce1f4223f43d37ac007730dbea042dfe95465f896a81759` |
+| ZIP | `d069cdf13f560034f8b3cba2356445568bf8ff74961abc602e11523e2ba3b35d` |
+| `WTIOUnifiedTouchFix.dll` | `192103ccf3d309efc1d56761d525256d2964e2432c78b6583901f3ea8ab6122c` |
