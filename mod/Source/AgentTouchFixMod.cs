@@ -473,11 +473,6 @@ namespace AgentTouchFix
                 () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Enqueue"),
                 MI(typeof(ColdStartGestureGuard), "Enqueue_Prefix"), null, -1, ref ok, ref skipped, ref failed);
 
-            // Waylith 0.0.62 cold-start / stuck-gesture guard (ColdStartGestureGuard).
-            Add("Ports1de.TouchGestureEngine.Advance",
-                () => Refl.M(Refl.TPrefer("PortUI", "Ports1de.TouchGestureEngine"), "Advance"),
-                null, MI(typeof(ColdStartGestureGuard), "Advance_Postfix"), -1, ref ok, ref skipped, ref failed);
-
             Add("Ports1de.TouchGestureEngine.Move",
                 () => Refl.M(Refl.TPrefer("PortUI", "Ports1de.TouchGestureEngine"), "Move"),
                 MI(typeof(ColdStartGestureGuard), "Move_Prefix"), null, -1, ref ok, ref skipped, ref failed);
