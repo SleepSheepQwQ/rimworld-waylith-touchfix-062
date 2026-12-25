@@ -1,6 +1,6 @@
 # WTIO 0.0.62 — cold-start / stuck-gesture diagnosis & fix
 
-Mod: WTIO Unified Touch Fix (sleepsheep.waylith.wtio), Waylith 0.0.62. Mod version 1.33.0.
+Mod: WTIO Unified Touch Fix (sleepsheep.waylith.wtio), Waylith 0.0.62. Mod version 1.33.4.
 This document records the root cause, evidence strength, the patch, its switches and
 fallback, build/assertion results, and the remaining device-verification list.
 
@@ -42,14 +42,13 @@ All reflection-only (no PortUI / RwHost / UnityEngine compile-time dependency), 
 soft, Harmony ID prefix unchanged (`sleepsheep.waylith.wtio`).
 
 1. **Watchdog (default on)**
-   - **Precondition (both watchdogs): a finger must actually be gone — two independent
-     sources.** Primary: the mod's own down-count, maintained by a Prefix on
-     `PortUI.MobileTouchInput.Enqueue` (Cursor = finger down, the terminal signals
-     Tap/DoubleTap/Context/DragEnd/ToolEnd/ToolCancel/Pause/CyclePawn = finger up). This is
-     exactly what PortUI saw and is provable/assertable. Secondary (rescue for a swallowed
-     native Up that leaves the count stuck at 1): `UnityEngine.Input.touchCount` resolved at
-     runtime from the loaded assemblies; if it reads 0 the watchdog may still fire. If
-     **neither** source can prove "no finger", the watchdog **fails open and never acts**.
+   - **Precondition: a finger must actually be gone.** The guard uses only the mod's own
+     down-count, maintained by a Prefix on `PortUI.MobileTouchInput.Enqueue` (Cursor = finger
+     down, the terminal signals Tap/DoubleTap/Context/DragEnd/ToolEnd/ToolCancel/Pause/CyclePawn =
+     finger up). This is exactly what PortUI saw and is provable/assertable. It deliberately
+     does **not** consult `UnityEngine.Input.touchCount`: the shipped 0.0.62 `UnityStubs`
+     implementation returns `0` even while a live touch is held, which would cancel a real drag.
+     Before a terminal signal is observed, the guard fails open and never acts.
    - Postfix `Ports1de.TouchGestureEngine.Advance(long)`: reads private `state`/`lastMove`
      (reflection, `NonPublic`); only when `state != Idle` **and** no finger is down, calls the public `Cancel()` so `DragEnd`/
      `ToolCancel` are emitted and the engine returns to `Idle`.
@@ -90,9 +89,9 @@ than the threshold is reset; a live moving pinch is never cut.
 - Mod setting **"pinch"** (default **off**) enables the pinch guard.
 - **Fallback:** turning "guard" off makes the mod behaviour identical to the unguarded
   build; the pinch guard is independently off by default. No other behaviour changes.
-- **Fail-open:** if neither the down-count nor the runtime `touchCount` can prove "no
-  finger", both watchdogs never act, so a live finger is never cut short and a genuine
-  stuck state is left for the user to clear manually. The time constants (`StuckMs` /
+- **Fail-open:** until the PortUI signal pipeline reports a terminal signal, both watchdogs
+  never act, so a live finger is never cut short and a genuine stuck state is left for the user
+  to clear manually. The time constants (`StuckMs` /
   `TwoFingerStuckMs` / `TwoFingerStuckFrames`) are removed in 1.33.0: the reset is now purely
   signal-driven (a `ToolEnd`/`ToolCancel` is force-finished the moment it is observed), so no
   hold-duration threshold can cut a live gesture.
@@ -113,7 +112,8 @@ Three new hard assertions (the host job now reuses the build-mod artifact and st
 next to the game DLLs):
 - **assert 4** — game targets exist (`Ports1de.TouchGestureEngine.Advance/Move`,
   `MobileTouchInput.Process/Enqueue`, private `state`/`lastMove`, `drawingTool`/`blockedTool`)
-  **and** the mod carries `_downCount` and `NoFingersActive`.
+  **and** the mod carries `_downCount` and `NoFingersActive`; the unsafe `RuntimeTouchCount`
+  fallback is absent because `UnityStubs.Input.touchCount` is fixed at zero.
 - **assert 5** — the mod assembly contains `AgentTouchFix.ColdStartGestureGuard` with its
   `Advance_Postfix` / `Process_Postfix` / `Move_Prefix` / `Enqueue_Prefix` methods.
 - **assert 6** — the mod assembly does not reference `UnityEngine`.

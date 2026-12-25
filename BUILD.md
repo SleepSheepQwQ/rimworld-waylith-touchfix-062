@@ -10,7 +10,7 @@ Current build and verification record for the Waylith Android port (target 0.0.6
 | packageId | `sleepsheep.waylith.wtio` |
 | Project | `mod/AgentTouchFix.csproj` (legacy project filename) |
 | Assembly | `WTIOUnifiedTouchFix.dll` |
-| Version | `1.33.3` (candidate) |
+| Version | `1.33.4` (candidate) |
 | Target | RimWorld 1.7 / Waylith Android `0.0.62` (`com.ports1de.waylith`) |
 | License | MIT |
 
@@ -36,6 +36,15 @@ WTIOUnifiedTouchFix/Languages/{English,ChineseSimplified,Russian}/Keyed/WTIO_Uni
 ```
 
 The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/game assemblies staged into the mod.
+
+## 1.33.4 — signal-only finger gate
+
+The previous theory proposed using `UnityEngine.Input.touchCount` as a rescue when the
+PortUI down-count is stuck. Host evidence disproves that as a safe default: the shipped
+`UnityStubs.Input.touchCount` getter is a constant `0`, so wiring it into the gate could
+cancel a live touch. `ColdStartGestureGuard` therefore keeps the signal-only gate, removes the
+unused runtime fallback and dead time field, and host assert 4 now fails if that fallback returns.
+This is a policy correction; it does not claim Android device validation.
 
 ## 1.33.3 — stale map selection
 

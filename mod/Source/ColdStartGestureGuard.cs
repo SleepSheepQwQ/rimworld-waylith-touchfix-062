@@ -50,7 +50,6 @@ namespace AgentTouchFix
         private static int _guardFlag = -1;
         private static bool _guardResolved;
         private static object _lastMapInterface;
-        private static long _toolSinceMs = -100000L;
         private static bool _toolEndSeen;          // a ToolEnd/ToolCancel was enqueued this frame
         private static bool _toolEndForcedLogged;  // log the forced finish once
         internal static bool GuardEnabled
@@ -172,49 +171,9 @@ namespace AgentTouchFix
         private static int _downCount;
         private static bool _enqueueSeen;   // only trust _downCount once a Cursor was observed
 
-        // Secondary source: UnityEngine.Input.touchCount resolved at RUNTIME from the loaded
-        // assemblies (AppDomain), never from the compile-time UnityStubs stub. -1 = unresolvable.
-        // Used only to rescue the case where PortUI's own count is stuck at 1 because the native
-        // Up was swallowed; if it reads 0 the watchdog is still allowed to fire.
-        private static int _touchCountResolved = -1;   // -1 untried, 0 failed, 1 ready
-        private static PropertyInfo _pTouchCount;
-        private static bool _touchCountWarned;
-
-        private static int RuntimeTouchCount()
-        {
-            if (_touchCountResolved == 0) return -1;
-            if (_touchCountResolved == 1) goto ReadValue;
-            _touchCountResolved = 1;
-            try
-            {
-                Type input = null;
-                foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
-                {
-                    Type t = null;
-                    try { t = a.GetType("UnityEngine.Input"); } catch { }
-                    if (t != null) { input = t; break; }
-                }
-                _pTouchCount = input == null ? null : Refl.Prop(input, "touchCount");
-            }
-            catch { _pTouchCount = null; }
-            if (_pTouchCount == null)
-            {
-                _touchCountResolved = 0;
-                if (!_touchCountWarned)
-                {
-                    _touchCountWarned = true;
-                    Refl.Warn("WTIO guard: touchCount unresolved -> watchdog falls back to the down-count only (fail-open)");
-                }
-                return -1;
-            }
-            Refl.Info("WTIO guard: touchCount resolved");
-        ReadValue:
-            try { return (int)_pTouchCount.GetValue(null, null); }
-            catch { return -1; }
-        }
-
-        /// <summary>True when no finger is down (signal-based: PortUI saw a Cursor and no terminal
-        /// signal since).</summary>
+        /// <summary>True when no finger is down, judged only by the PortUI signal pipeline.
+        /// UnityEngine.Input.touchCount is deliberately not consulted: the 0.0.62 UnityStubs
+        /// implementation returns zero even while a live touch is held.</summary>
         private static bool NoFingersActive()
         {
             return _enqueueSeen && _downCount == 0;
@@ -323,10 +282,7 @@ namespace AgentTouchFix
             bool drawingTool = (bool)drawing.GetValue(null);
             bool blockedTool = (bool)blocked.GetValue(null);
             if (!drawingTool && !blockedTool)
-            {
-                _toolSinceMs = -100000L;
                 return;
-            }
             if (!NoFingersActive()) return;   // a finger is still down: keep waiting, do not clear
 
             drawing.SetValue(null, false);
@@ -335,7 +291,6 @@ namespace AgentTouchFix
             if (ready != null) ready.SetValue(null, false);
             ClearToolbar();
             ClearDragBox();
-            _toolSinceMs = -100000L;
             Refl.Info("touch watchdog: stuck drawingTool/blockedTool with no finger -> cleared");
         }
 

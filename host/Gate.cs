@@ -636,6 +636,10 @@ namespace Host
                 bool hasNoFingers = HasMethod(mod, "AgentTouchFix.ColdStartGestureGuard", "NoFingersActive");
                 Console.WriteLine("  " + (hasNoFingers ? "[PASS]" : "[FAIL]") + " method AgentTouchFix.ColdStartGestureGuard.NoFingersActive");
                 if (!hasNoFingers) bad++;
+                bool hasTouchCountFallback = HasMethod(mod, "AgentTouchFix.ColdStartGestureGuard", "RuntimeTouchCount");
+                Console.WriteLine("  " + (!hasTouchCountFallback ? "[PASS]" : "[FAIL]")
+                                  + " signal-only finger gate (UnityStubs touchCount fallback absent)");
+                if (hasTouchCountFallback) bad++;
 
                 // Invoke the mod's own resolvers with the game assemblies loaded, so a
                 // wrong namespaced name turns red here instead of silently failing at runtime.
