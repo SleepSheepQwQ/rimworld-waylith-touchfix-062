@@ -45,19 +45,19 @@ The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/
 
 在 0.0.62，宿主 `TouchControls.Translate` 把单指 UI 竖滑转成 `GameInput.Scroll`，不经过 `MobileTouchInput.Enqueue`。开启「触控界面防穿透」且处于触摸模式时，地图和世界相机跳过落在 `LegacyMobileControls.UiRegions()` 内的竖向滚轮事件。使用当前 GUI 坐标，不再除以 UI 缩放比例；不消耗或修改事件。
 
-真机对照：在两种 UI 比例下分别从底栏向上、向下滑，检查相机距离不变；再检查列表滚动、地图平移、双指缩放和鼠标滚轮。关闭防穿透开关，对照同一动作。断言 8 只回放托管前缀，不证明 Android 上已生效。屏外框选另行排查。
+真机对照：在两种 UI 比例下分别从底栏向上、向下滑，检查相机距离不变；再检查列表滚动、地图平移、双指缩放和鼠标滚轮。关闭防穿透开关，对照同一动作。断言 8 静态检查前缀 IL 并回放托管判断，不启动 GUI，不证明 Android 上已生效。屏外框选另行排查。
 
 ### EN
 
 On 0.0.62, `TouchControls.Translate` sends a vertical UI swipe to `GameInput.Scroll`, bypassing `MobileTouchInput.Enqueue`. With touch UI protection and touch mode on, the map and world cameras skip vertical wheel events inside the current `LegacyMobileControls.UiRegions()`. The event is already in GUI coordinates. The guard neither rescales nor consumes it.
 
-On device, swipe both ways over the bottom bar at two UI scales. Check camera distance, list scrolling, map panning, pinch zoom and the hardware wheel. Repeat with protection off as a control. Assertion 8 replays only the managed prefix; Android behavior and off-screen selection remain unverified.
+On device, swipe both ways over the bottom bar at two UI scales. Check camera distance, list scrolling, map panning, pinch zoom and the hardware wheel. Repeat with protection off as a control. Assertion 8 inspects prefix IL and replays the decision without GUI startup; Android behavior and off-screen selection remain unverified.
 
 ### RU
 
 В 0.0.62 `TouchControls.Translate` передаёт вертикальный жест по интерфейсу в `GameInput.Scroll`, минуя `MobileTouchInput.Enqueue`. При включённой защите интерфейса в сенсорном режиме камеры карты и мира пропускают вертикальную прокрутку внутри `LegacyMobileControls.UiRegions()`. Координаты GUI уже масштабированы. Событие остаётся доступным интерфейсу без изменений.
 
-На устройстве проведите по нижней панели вверх и вниз при двух масштабах интерфейса. Проверьте расстояние камеры, прокрутку списков, перемещение карты, масштабирование двумя пальцами и колесо мыши. Повторите с выключенной защитой. Проверка 8 воспроизводит только префикс. Поведение на Android и выделение за границами экрана ещё не проверены.
+На устройстве проведите по нижней панели вверх и вниз при двух масштабах интерфейса. Проверьте расстояние камеры, прокрутку списков, перемещение карты, масштабирование двумя пальцами и колесо мыши. Повторите с выключенной защитой. Проверка 8 анализирует IL префикса и выполняет логику без запуска GUI. Поведение на Android и выделение за границами экрана ещё не проверены.
 
 ## 1.33.1 — pointer release
 

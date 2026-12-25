@@ -7,7 +7,6 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Runtime.CompilerServices;
 using Waylith.Windowing;
-using GuiEvent = UnityEngine.Event;
 using GuiEventType = UnityEngine.EventType;
 using GuiRect = UnityEngine.Rect;
 using GuiPoint = UnityEngine.Vector2;
@@ -832,7 +831,7 @@ namespace Host
 
         static int CheckCameraWheel()
         {
-            Console.WriteLine("=== ASSERT 8 (hard): PortUI wheel ownership and camera prefix replay ===");
+            Console.WriteLine("=== ASSERT 8 (hard): camera prefix IL and PortUI wheel policy replay (no GUI startup) ===");
             LastCameraWheelOk = false;
             try
             {
@@ -842,9 +841,24 @@ namespace Host
                     || !HasMethod(game, "RimWorld.Planet.WorldCameraDriver", "WorldCameraDriverOnGUI"))
                     throw new MissingMethodException("Map or world camera GUI entry point missing");
 
-                Assembly mod = Assembly.LoadFrom(Mods.Single(module => module.Name == "WTIOUnifiedTouchFix").File);
-                Type patches = mod.GetType("AgentTouchFix.TouchUiPatches", true);
-                var prefix = patches.GetMethod("CameraOnGUI_Prefix", flags).CreateDelegate<Func<bool>>();
+                Module packaged = Mods.Single(module => module.Name == "WTIOUnifiedTouchFix");
+                const string patchType = "AgentTouchFix.TouchUiPatches";
+                var prefix = Meta.Methods(packaged, patchType, "CameraOnGUI_Prefix").Single();
+                if (!Meta.TryBody(packaged, prefix, out byte[] body, out _))
+                    throw new InvalidOperationException("Missing camera prefix body");
+                var calls = Il.Decode(body, out _).Where(instruction => Il.IsCall(instruction))
+                    .Select(instruction => Describe(packaged, instruction.Token) ?? string.Empty).ToArray();
+                foreach (string member in new[] { "get_current", "get_type", "get_delta", "get_mousePosition" })
+                    if (!calls.Any(call => call.Contains("UnityEngine.Event::" + member)))
+                        throw new InvalidOperationException("Camera prefix must read Event." + member);
+                if (!calls.Any(call => call.Contains(patchType + "::AllowCameraInput"))
+                    || calls.Any(call => call.Contains("UnityEngine.Event::Use") || call.Contains("UnityEngine.Event::set_")))
+                    throw new InvalidOperationException("Camera prefix must delegate without consuming or modifying the event");
+
+                Assembly mod = Assembly.LoadFrom(packaged.File);
+                Type patches = mod.GetType(patchType, true);
+                var allow = patches.GetMethod("AllowCameraInput", flags)
+                    .CreateDelegate<Func<GuiEventType, GuiPoint, GuiPoint, bool>>();
                 FieldInfo settings = mod.GetType("AgentTouchFix.TouchFixSettingsMod", true).GetField("settings", flags);
                 Type controls = Assembly.LoadFrom(Mods.Single(module => module.Name == "PortUI").File)
                     .GetType("PortUI.LegacyMobileControls", true);
@@ -854,28 +868,19 @@ namespace Host
                 object originalRegions = regions.GetValue(null);
                 object originalMode = touch.GetValue(null);
                 object originalSettings = settings.GetValue(null);
-                GuiEvent originalEvent = GuiEvent.current;
 
                 void Expect(string scenario, bool allowCamera, GuiEventType kind, float positionY, float deltaY)
                 {
-                    var input = new GuiEvent { type = kind, mousePosition = new GuiPoint(240, positionY),
-                        delta = new GuiPoint(deltaY == 0f ? 1f : 0f, deltaY) };
-                    GuiEvent.current = input;
-                    if (input.type != kind)
-                        throw new InvalidOperationException($"{scenario}: GUI reports {input.type} instead of {kind} before replay");
-                    bool actual = prefix();
-                    if (!ReferenceEquals(GuiEvent.current, input) || input.type != kind
-                        || input.delta.y != deltaY || input.mousePosition.y != positionY)
-                        throw new InvalidOperationException(scenario + ": UI event modified");
+                    var point = new GuiPoint(240, positionY);
+                    var delta = new GuiPoint(deltaY == 0f ? 1f : 0f, deltaY);
+                    bool actual = allow(kind, delta, point);
                     if (actual != allowCamera)
                     {
                         var published = (GuiRect[])controls.GetMethod("UiRegions").Invoke(null, null);
-                        bool hit = published.Any(region => region.Contains(input.mousePosition));
-                        object owned = patches.GetMethod("IsInPortUiRegions", flags)
-                            .Invoke(null, new object[] { input.mousePosition, true });
+                        bool hit = published.Any(region => region.Contains(point));
                         object enabled = settings.DeclaringType.GetProperty("TouchUiFixEnabled", flags).GetValue(null);
                         throw new InvalidOperationException($"{scenario}: camera={actual}, touch={touch.GetValue(null)}, "
-                            + $"enabled={enabled}, hit={hit}, owned={owned}, deltaY={input.delta.y}");
+                            + $"enabled={enabled}, hit={hit}, deltaY={deltaY}");
                     }
                     Console.WriteLine("  [PASS] " + scenario);
                 }
@@ -903,7 +908,6 @@ namespace Host
                 }
                 finally
                 {
-                    GuiEvent.current = originalEvent;
                     settings.SetValue(null, originalSettings);
                     touch.SetValue(null, originalMode);
                     regions.SetValue(null, originalRegions);

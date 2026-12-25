@@ -19,13 +19,6 @@ FILES=(
 )
 if [ "$TAG" = v0.0.62 ]; then
   FILES+=(Waylith.Windowing.dll)
-  if [ "${3:-}" = host ]; then
-    FILES+=(
-      Brutal.Core.{Collections,Common,Logging,Memory,Numerics,Strings}.dll
-      Brutal.Vulkan{,.Abstractions,.Vma}.dll
-      Brutal.Texture.dll
-    )
-  fi
 fi
 
 mkdir -p "$DEST"

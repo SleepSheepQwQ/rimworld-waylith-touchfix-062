@@ -5,11 +5,10 @@
 
 Stage the packaged `WTIOUnifiedTouchFix.dll` alongside the runtime DLLs in `dlls/0.0.62`.
 The host references `Waylith.Windowing.dll` to construct real stack-only pointer events.
-Reading `UnityEngine.Event.type` initializes `GUI` and its skin. The `host` fetch profile adds the managed graphics dependencies for this path, not native rendering or a GPU test.
+Reading `UnityEngine.Event.type` initializes `GUI` and its skin, requiring `Waylith.UnityCompat.dll` outside the 0.0.62 release set. Assertion 8 checks the GUI adapter in IL and executes the packaged decision with the real PortUI state. It does not execute the GUI getter.
 It does not start the game or attach Harmony to a running Android process.
 
 ```bash
-bash ci/fetch-dlls.sh v0.0.62 dlls/0.0.62 host
 dotnet run --project host/Host.csproj -c Release -- dlls/0.0.62
 echo $?                                                     # 0 pass / 1 assertion failed / 2 harness could not run
 ```
@@ -25,7 +24,7 @@ show that the exit code (not the log text) is what turns the job red.
 | 2 | info | Walks the `UnityEngine.GUI::DrawTextureWithTexCoords` call chain (depth 3) and reports every read of the GUI event phase (`Event.current` / `Event.current.type`, `CheckOnGUI`) with the enum value it is compared against. Never fails the run. |
 | 3 | hard (list) | Enumerates every method in every module that references `Waylith.Rendering.MeshDrawSubmission::Enqueue` (calls, `ldftn`/`ldvirtftn`), with call-site counts. Empty list → `FAIL` (the queue would be dead code). |
 | 7 | hard | Require the mod resolver to find the real bridge. Invoke the packaged hooks with typed pointer events and capture synthetic button releases instead of sending input. Missing bindings, missed releases, duplicates, and cross-pointer releases fail the run. |
-| 8 | hard | Check both camera GUI targets and replay the packaged prefix against `UnityEngine.Event` from `UnityStubs.dll` and the runtime PortUI region array. Check both wheel signs, the bar boundary, mouse mode, horizontal scroll, drag, region replacement, and opt-out. The UI event must remain usable. |
+| 8 | hard | Check camera targets and event reads, reject `Event.Use` or event setters in the prefix, then replay `AllowCameraInput` using the runtime PortUI region array. Check both wheel signs, the bar boundary, mouse mode, horizontal scroll, drag, region replacement, and opt-out. |
 
 A mutation self-test runs first: the assert-1 rule is fed a mutated call graph
 (`DrawMeshNow`, `Internal_DrawMesh`, `Enqueue`, empty) and must reject each one. If it does not,

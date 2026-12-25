@@ -440,18 +440,22 @@ namespace AgentTouchFix
             try
             {
                 UnityEngine.Event current = UnityEngine.Event.current;
-                if (current == null || current.type != EventType.ScrollWheel || current.delta.y == 0f
-                    || !TouchFixSettingsMod.TouchUiFixEnabled || !IsInPortUiRegions(current.mousePosition, true))
-                    return true;
-
-                if (!_cameraGuardLogged && Refl.LoggingEnabled)
+                if (current == null) return true;
+                bool allow = AllowCameraInput(current.type, current.delta, current.mousePosition);
+                if (!allow && !_cameraGuardLogged && Refl.LoggingEnabled)
                 {
                     _cameraGuardLogged = true;
                     Refl.Info("touch UI: skipped camera wheel over a PortUI region");
                 }
-                return false;
+                return allow;
             }
             catch { return true; }
+        }
+
+        internal static bool AllowCameraInput(EventType kind, Vector2 delta, Vector2 point)
+        {
+            return kind != EventType.ScrollWheel || delta.y == 0f || !TouchFixSettingsMod.TouchUiFixEnabled
+                || !IsInPortUiRegions(point, requireTouchMode: true);
         }
 
         private static bool IsInPortUiRegions(Vector2 point, bool requireTouchMode = false)
