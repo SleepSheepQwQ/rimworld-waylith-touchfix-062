@@ -147,16 +147,6 @@ namespace AgentTouchFix
             try { return s.Equals(idle.GetValue(null)); } catch { return false; }
         }
 
-        private static bool IsTwoOrResumeState(object engine)
-        {
-            object s = ReadState(engine);
-            if (s == null) return false;
-            Type stateType = Engine().GetNestedType("State", BindingFlags.NonPublic);
-            if (stateType == null) return false;
-            string name = Enum.GetName(stateType, s);
-            return name == "Two" || name == "Resume";
-        }
-
         private static long ReadLastMove(object engine)
         {
             if (engine == null) return 0L;
@@ -295,31 +285,6 @@ namespace AgentTouchFix
             Type t = Refl.TPrefer("PortUI", "Ports1de.TouchSignal");
             if (t == null) return "";
             try { return Enum.GetName(t, signal); } catch { return ""; }
-        }
-
-        // ---------------------------------------------------------------- 1. watchdog
-
-        /// <summary>
-        /// Postfix on PortUI.TouchGestureEngine.Advance(long). If the engine is stuck in a
-        /// non-Idle state with no finger down, cancel it so DragEnd/ToolCancel
-        /// are emitted and state returns to Idle.
-        /// </summary>
-        internal static void Advance_Postfix(object __instance, long time)
-        {
-            if (!GuardEnabled) return;
-            try
-            {
-                if (__instance == null) return;
-                if (IsIdleState(__instance)) return;
-                if (!NoFingersActive()) return;   // a finger may still be down: never cancel
-                MethodInfo cancel = Refl.M(Engine(), "Cancel");
-                if (cancel == null) return;
-                cancel.Invoke(__instance, null);
-                ReleaseMouseButtons();
-                ClearDragBox();
-                Refl.Info("gesture watchdog: engine stuck with no finger -> Cancel()");
-            }
-            catch (Exception e) { Refl.Err("gesture watchdog: " + e.Message); }
         }
 
         /// <summary>
@@ -536,24 +501,13 @@ namespace AgentTouchFix
                 Type vector2Type = null;
                 foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
                 {
-                    Type[] ts;
-                    try { ts = a.GetTypes(); }
-                    catch { continue; }   // ReflectionTypeLoadException must not abort the whole release
-                    foreach (var ty in ts)
-                    {
-                        if (ty == null || ty.Name != "WindowInputBridge") continue;
-                        if (ty.GetMethod("IsGamePointer", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static) == null) continue;
-                        bridgeType = ty;
-                        break;
-                    }
-                    if (bridgeType != null) break;
+                    Type t = null;
+                    try { t = a.GetType("WindowInputBridge"); } catch { }
+                    if (t != null) { bridgeType = t; break; }
                 }
                 foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
                 {
-                    Type[] ts;
-                    try { ts = a.GetTypes(); }
-                    catch { continue; }
-                    foreach (var ty in ts)
+                    foreach (var ty in a.GetTypes())
                     {
                         if (ty == null) continue;
                         var m = ty.GetMethod("QueueMouseButton", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
