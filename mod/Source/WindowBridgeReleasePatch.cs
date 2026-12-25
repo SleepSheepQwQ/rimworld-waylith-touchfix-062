@@ -16,15 +16,15 @@ namespace AgentTouchFix
     /// the process restarts (InputRuntime.QueueMouseButton only writes on a real state flip). The
     /// native guard is only meant to filter presses, never releases.
     ///
-    /// Fix = one prefix on the bridge's OnButton:
-    ///   - pressed == true  -> return true (native handles the press, including the IsGamePointer filter).
-    ///   - pressed == false and !IsGamePointer(e) -> do NOT run native; reflectively feed the release
-    ///     straight into InputSystem.QueueMouseButton((int)e.Button, false, _position) and return false.
-    ///     This is the only branch the native guard would have dropped.
-    ///   - otherwise -> return true (native handles a game-pointer release normally).
+    /// Fix = one prefix on the bridge's OnButton, symmetric per button (按下谁记账、抬起谁放行，与
+    /// IsPrimary 无关):
+    ///   - pressed == true  -> native handles the press; record the button in Raised[btn].
+    ///   - pressed == false -> if Raised[btn] was recorded, feed the release straight into
+    ///     InputSystem.QueueMouseButton((int)e.Button, false, _position) and return false; otherwise
+    ///     native handles a game-pointer release normally.
     ///
-    /// One line: a release is never filtered by the primary-pointer guard; presses keep the native
-    /// "only forward primary" filtering.
+    /// One line: whoever is pressed is recorded, whoever is released is let through - independent
+    /// of IsPrimary / IsGamePointer.
     ///
     /// Reflection-only (no Waylith/UnityEngine compile-time dependency), fail soft. The bridge type is
     /// located at runtime by METHOD SIGNATURE only (never by namespace/type name): a type that has an
@@ -54,6 +54,7 @@ namespace AgentTouchFix
         private static bool _resolved;
         private static bool _retryQueued;
         private static bool _enabled = true;   // default on
+        private static readonly bool[] Raised = new bool[3];
 
         internal static bool Enabled
         {
@@ -156,15 +157,39 @@ namespace AgentTouchFix
             if (!Enabled) return true;
             try
             {
-                if (pressed) return true;   // press: native handles it, including IsGamePointer filtering.
                 BridgeContext ctx = ContextFor(__instance);
                 if (ctx == null) return true;
-                if (IsGamePointer(ctx, e)) return true;   // game-pointer release: native handles it normally.
-
-                // Non-game-pointer release: the native guard would drop it. Feed the release straight
-                // into InputSystem.QueueMouseButton so no mouse button can stay stuck down.
+                int btn = -1;   // same extraction as ReleaseButton; -1 when unresolvable
+                try
+                {
+                    if (ctx.ButtonField != null) btn = Convert.ToInt32(ctx.ButtonField.GetValue(e));
+                }
+                catch { }
+                // 按下谁记账、抬起谁放行，与 IsPrimary 无关
+                if (pressed)
+                {
+                    if (IsGamePointer(ctx, e) && btn >= 0 && btn <= 2) Raised[btn] = true;
+                    return true;
+                }
+                if (btn >= 0 && btn <= 2)
+                {
+                    if (!Raised[btn]) return true;
+                    Raised[btn] = false;
+                    LogFirstHit(ctx, __instance, e);
+                    ReleaseButton(ctx, __instance, e);
+                    return false;
+                }
+                // Button unknown: sweep every recorded button and release whatever is pending.
+                bool released = false;
+                for (int i = 0; i < 3; i++)
+                {
+                    if (!Raised[i]) continue;
+                    Raised[i] = false;
+                    ReleaseButton(ctx, __instance, e);
+                    released = true;
+                }
+                if (!released) return true;
                 LogFirstHit(ctx, __instance, e);
-                ReleaseButton(ctx, __instance, e);
                 return false;
             }
             catch (Exception ex) { Refl.Err("windowrelease release: " + ex.GetType().Name + ": " + ex.Message); return true; }
