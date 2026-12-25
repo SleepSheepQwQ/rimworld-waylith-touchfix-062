@@ -42,6 +42,7 @@ namespace AgentTouchFix
         private static PropertyInfo _pTouchCount;
         private static MethodInfo _mGetMouseButton;
         private static MethodInfo _mGetMouseButtonDown;
+        private static MethodInfo _mGetMouseButtonUp;
         private static PropertyInfo _pMousePosition;
         private static bool _inputResolved;
 
@@ -82,6 +83,7 @@ namespace AgentTouchFix
                     _pTouchCount = Refl.Prop(input, "touchCount");
                     _mGetMouseButton = Refl.M(input, "GetMouseButton");
                     _mGetMouseButtonDown = Refl.M(input, "GetMouseButtonDown");
+                    _mGetMouseButtonUp = Refl.M(input, "GetMouseButtonUp");
                     _pMousePosition = Refl.Prop(input, "mousePosition");
                 }
             }
@@ -165,9 +167,9 @@ namespace AgentTouchFix
                 if (start == null) return "?";
                 object sv = start.GetValue(box);
                 if (sv == null) return "?";
-                float x = ReadFloatMember(sv, "x");
-                float y = ReadFloatMember(sv, "y");
-                return ((int)x).ToString() + "," + ((int)y).ToString();
+                float mapX = ReadFloatMember(sv, "x");
+                float mapZ = ReadFloatMember(sv, "z");
+                return ((int)mapX).ToString() + "," + ((int)mapZ).ToString();
             }
             catch { return "?"; }
         }
@@ -214,19 +216,10 @@ namespace AgentTouchFix
             catch { return "?"; }
         }
 
-        private static string ReadMouseButton(int button)
+        private static string ReadLeftButton(MethodInfo getter)
         {
-            EnsureInputResolved();
-            if (_mGetMouseButton == null) return "?";
-            try { return ((bool)_mGetMouseButton.Invoke(null, new object[] { button })) ? "true" : "false"; }
-            catch { return "?"; }
-        }
-
-        private static string ReadMouseButtonDown(int button)
-        {
-            EnsureInputResolved();
-            if (_mGetMouseButtonDown == null) return "?";
-            try { return ((bool)_mGetMouseButtonDown.Invoke(null, new object[] { button })) ? "true" : "false"; }
+            if (getter == null) return "?";
+            try { return ((bool)getter.Invoke(null, new object[] { 0 })) ? "true" : "false"; }
             catch { return "?"; }
         }
 
@@ -324,7 +317,9 @@ namespace AgentTouchFix
             string draw = ReadDrawBlock();
             string block = ReadBlock();
             string drag = ReadDragActive();
-            string mbDown = ReadMouseButtonDown(0);
+            EnsureInputResolved();
+            string mbDown = ReadLeftButton(_mGetMouseButtonDown);
+            string mbUp = ReadLeftButton(_mGetMouseButtonUp);
 
             long now = Environment.TickCount64;
             if (now - _mbEdgeWindowStart >= 1000L) { _mbEdgeCount = 0; _mbEdgeWindowStart = now; }
@@ -334,12 +329,13 @@ namespace AgentTouchFix
             bool changed = state != _lastStateName || draw != _lastDraw || drag != _lastDrag;
             bool fallback = useFallback && (_traceFrame % TraceFallbackFrames) == 0;
             bool mbDownForce = mbDownEdge && _mbEdgeCount <= MaxMbDownPerSec;
-            if (!changed && !fallback && !mbDownForce) return;
+            if (!changed && !fallback && !mbDownForce && !(drag == "true" && mbUp == "true")) return;
 
             string line = "WTIO trace: state=" + state
                 + " ptr=" + ReadTouchCount()
-                + " mb=" + ReadMouseButton(0)
+                + " mb=" + ReadLeftButton(_mGetMouseButton)
                 + " mbDown=" + mbDown
+                + " mbUp=" + mbUp
                 + " mbEdge=" + _mbEdgeCount.ToString()
                 + " mouse=" + ReadMousePosition()
                 + " draw=" + draw

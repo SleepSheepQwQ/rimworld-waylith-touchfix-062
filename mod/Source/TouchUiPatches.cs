@@ -458,19 +458,39 @@ namespace AgentTouchFix
                 || !IsInPortUiRegions(point, requireTouchMode: true);
         }
 
+        internal static void BeforeMapGui_Prefix(RimWorld.MapInterface __instance)
+        {
+            try
+            {
+                var box = __instance?.selector?.dragBox;
+                if (box?.active != true || !TouchFixSettingsMod.GuardEnabled
+                    || UnityEngine.Event.current?.rawType != EventType.Repaint
+                    || Input.GetMouseButton(0) || Input.GetMouseButtonDown(0) || Input.GetMouseButtonUp(0)) return;
+
+                ResolvePortUi();
+                if (_touchMode?.Invoke() != true) return;
+                box.active = false;
+                Refl.Info("touch UI: cleared orphaned selector drag on idle repaint");
+            }
+            catch (Exception error) { Refl.Warn("selector drag guard: " + error.Message); }
+        }
+
+        private static void ResolvePortUi()
+        {
+            if (_regionsResolved) return;
+            _regionsResolved = true;
+            Type controls = Refl.TPrefer("PortUI", "PortUI.LegacyMobileControls");
+            _uiRegions = Refl.M(controls, "UiRegions")?.CreateDelegate<Func<Rect[]>>();
+            if (_uiRegions == null)
+                Refl.Warn("LegacyMobileControls.UiRegions not found; touch UI guard checks Window rects only");
+            _touchMode = Refl.M(controls, "get_TouchMode")?.CreateDelegate<Func<bool>>();
+            if (_touchMode == null)
+                Refl.Warn("LegacyMobileControls.TouchMode not found; camera wheel and selector guards disabled");
+        }
+
         private static bool IsInPortUiRegions(Vector2 point, bool requireTouchMode = false)
         {
-            if (!_regionsResolved)
-            {
-                _regionsResolved = true;
-                Type controls = Refl.TPrefer("PortUI", "PortUI.LegacyMobileControls");
-                _uiRegions = Refl.M(controls, "UiRegions")?.CreateDelegate<Func<Rect[]>>();
-                if (_uiRegions == null)
-                    Refl.Warn("LegacyMobileControls.UiRegions not found; touch UI guard checks Window rects only");
-                _touchMode = Refl.M(controls, "get_TouchMode")?.CreateDelegate<Func<bool>>();
-                if (_touchMode == null)
-                    Refl.Warn("LegacyMobileControls.TouchMode not found; camera wheel guard disabled");
-            }
+            ResolvePortUi();
             if (_uiRegions == null || (requireTouchMode && _touchMode?.Invoke() != true)) return false;
 
             Rect[] regions = _uiRegions();

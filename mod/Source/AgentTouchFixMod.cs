@@ -365,7 +365,7 @@ namespace AgentTouchFix
         internal const string HarmonyId = "sleepsheep.waylith.wtio";
         // Printed in the bootstrap log line (About.xml modVersion). AssemblyVersion is frozen
         // at 1.28.0.0, so reading it would misreport the mod version.
-        internal const string ModVersion = "1.33.2";
+        internal const string ModVersion = "1.33.3";
         internal static readonly HarmonyLib.Harmony H = new HarmonyLib.Harmony(HarmonyId);
 
         // Failed-patch labels surfaced in the bootstrap summary (in-game dialog names the culprit).
@@ -398,6 +398,10 @@ namespace AgentTouchFix
 
             Add("RimWorld.Selector.HandleMapClicks", () => Refl.M(Refl.TPrefer("Assembly-CSharp", "RimWorld.Selector"), "HandleMapClicks"),
                 MI(typeof(ToolPatches), "HandleMapClicks_Prefix"), null, -1, ref ok, ref skipped, ref failed);
+
+            Add("RimWorld.MapInterface.MapInterfaceOnGUI_BeforeMainTabs",
+                () => Refl.M(typeof(RimWorld.MapInterface), nameof(RimWorld.MapInterface.MapInterfaceOnGUI_BeforeMainTabs)),
+                MI(typeof(TouchUiPatches), nameof(TouchUiPatches.BeforeMapGui_Prefix)), null, -1, ref ok, ref skipped, ref failed);
 
             Add("PortUI.MobileSelectionController.Tap", () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileSelectionController"), "Tap"),
                 MI(typeof(ToolPatches), "Tap_Prefix"), null, -1, ref ok, ref skipped, ref failed);

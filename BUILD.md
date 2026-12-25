@@ -10,7 +10,7 @@ Current build and verification record for the Waylith Android port (target 0.0.6
 | packageId | `sleepsheep.waylith.wtio` |
 | Project | `mod/AgentTouchFix.csproj` (legacy project filename) |
 | Assembly | `WTIOUnifiedTouchFix.dll` |
-| Version | `1.33.2` (candidate) |
+| Version | `1.33.3` (candidate) |
 | Target | RimWorld 1.7 / Waylith Android `0.0.62` (`com.ports1de.waylith`) |
 | License | MIT |
 
@@ -36,6 +36,34 @@ WTIOUnifiedTouchFix/Languages/{English,ChineseSimplified,Russian}/Keyed/WTIO_Uni
 ```
 
 The artifact name is `WTIOUnifiedTouchFix.zip`. The build stage rejects vanilla/game assemblies staged into the mod.
+
+## 1.33.3 — stale map selection
+
+[中文](#zh-1333) · [English](#en-1333) · [Русский](#ru-1333)
+
+### ZH 1333
+
+0.0.62 的 `Event.Use()` 会把 `rawType` 也改为 `Used`。如果界面先消费抬手，`Selector.HandleMapClicks` 就可能看不到 `MouseUp`。`DragBox` 保存地图坐标，镜头移动时起点可以投影到屏外，不能凭这一点判断拖动已结束。定向分析：Actions `51795417802`。
+
+启用「冷启动 / 卡死手势守卫」且处于触摸模式时，仅在重绘前、左键未按住且本帧没有按下或抬起时清除残留的 `selector.dragBox.active`。不补发鼠标事件，不执行选择。若底层仍报告按住，此保护不会中断拖动。可选跟踪的 `dragStart` 为地图 X/Z，`mbUp` 是左键抬起边沿。
+
+真机对照：开关守卫各测一次，从地图长按拖到界面上抬手，再平移。确认没有残留框选，且点按、双击和正常长按框选仍可用。诊断标记：`cleared orphaned selector drag on idle repaint`。断言 10 不运行完整游戏或 Android Harmony 挂载。
+
+### EN 1333
+
+In 0.0.62 `Event.Use()` changes `rawType` to `Used`, so a UI-consumed release may never reach `Selector.HandleMapClicks` as `MouseUp`. The anchor is a map point: panning can project it off screen even during a valid drag. See Actions `51795417802`.
+
+In touch mode the stuck-gesture guard clears only `selector.dragBox.active` on a repaint with no held left button and neither button edge. It never injects input or selects objects. A missing release that leaves input held is intentionally not handled. Optional trace fields: map X/Z in `dragStart`, left release edge in `mbUp`.
+
+On device, compare guard on/off: hold on the map, drag over UI, release and pan. Check for a leftover box, then test taps, double clicks and held selection. Assertion 10 does not run the full game or attach Harmony on Android.
+
+### RU 1333
+
+В 0.0.62 `Event.Use()` меняет и `rawType` на `Used`. Если интерфейс обработал отпускание, `Selector.HandleMapClicks` может не увидеть `MouseUp`. Начало рамки хранится в координатах карты и при перемещении камеры может оказаться за экраном даже во время обычного выделения. Анализ: Actions `51795417802`.
+
+В сенсорном режиме защита от зависших жестов сбрасывает только `selector.dragBox.active` при перерисовке, если левая кнопка не удерживается и в этом кадре не было ни нажатия, ни отпускания. Защита не создаёт события и не выбирает объекты. Если ввод всё ещё сообщает об удержании, перетаскивание сохраняется. В трассировке `dragStart` показывает X/Z карты, `mbUp` — отпускание левой кнопки.
+
+На устройстве с включённой и выключенной защитой начните выделение на карте, отпустите палец над интерфейсом и сдвиньте карту. Проверьте рамку, одиночное и двойное нажатие и длительное выделение. Проверка 10 не запускает игру и не устанавливает патчи Harmony на Android.
 
 ## 1.33.2 — touch UI wheel ownership
 

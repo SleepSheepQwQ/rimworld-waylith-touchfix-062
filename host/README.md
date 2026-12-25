@@ -1,7 +1,7 @@
 
 # host — metadata checks and managed pointer replay
 
-[中文](../BUILD.md#zh) · [English](../BUILD.md#en) · [Русский](../BUILD.md#ru)
+[中文](../BUILD.md#zh-1333) · [English](../BUILD.md#en-1333) · [Русский](../BUILD.md#ru-1333)
 
 Stage the packaged `WTIOUnifiedTouchFix.dll` alongside the runtime DLLs in `dlls/0.0.62`.
 The host references `Waylith.Windowing.dll` to construct real stack-only pointer events.
@@ -25,6 +25,9 @@ show that the exit code (not the log text) is what turns the job red.
 | 3 | hard (list) | Enumerates every method in every module that references `Waylith.Rendering.MeshDrawSubmission::Enqueue` (calls, `ldftn`/`ldvirtftn`), with call-site counts. Empty list → `FAIL` (the queue would be dead code). |
 | 7 | hard | Require the mod resolver to find the real bridge. Invoke the packaged hooks with typed pointer events and capture synthetic button releases instead of sending input. Missing bindings, missed releases, duplicates, and cross-pointer releases fail the run. |
 | 8 | hard | Check camera targets and event reads, reject `Event.Use` or event setters in the prefix, then replay `AllowCameraInput` using the runtime PortUI region array. Check both wheel signs, the bar boundary, mouse mode, horizontal scroll, drag, region replacement, and opt-out. |
+| 10 | hard | Verify the map draw and selector raw-event call sites. Replay the packaged map prefix with real `InputSystem` button edges, `Event.Use()`, PortUI mode and a `DragBox`. A consumed up must leave a stale box with the guard off and clear it on an idle touch repaint with the guard on. Held drags, button-edge frames, layout and mouse mode must be untouched. |
+
+Assertion 10 supplies the selector's pre/post-click state directly on uninitialized map and selector objects. It does not run `HandleMapClicks`, render an off-screen projection, or execute a UI widget. Calling `Use()` and reading `rawType` do not require the GUI-dependent `Event.type` getter.
 
 A mutation self-test runs first: the assert-1 rule is fed a mutated call graph
 (`DrawMeshNow`, `Internal_DrawMesh`, `Enqueue`, empty) and must reject each one. If it does not,

@@ -7,9 +7,12 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Runtime.CompilerServices;
 using Waylith.Windowing;
+using GameInput = UnityEngine.Input;
+using GuiEvent = UnityEngine.Event;
 using GuiEventType = UnityEngine.EventType;
 using GuiRect = UnityEngine.Rect;
 using GuiPoint = UnityEngine.Vector2;
+using MouseInput = UnityEngine.InputSystem.InputSystem;
 
 namespace Host
 {
@@ -57,6 +60,7 @@ namespace Host
             fail += CheckWindowBridgeRelease();
             fail += CheckCameraWheel();
             fail += CheckColdStartStructure();
+            fail += CheckSelectorDrag();
 
             if (forceFail)
             {
@@ -78,6 +82,7 @@ namespace Host
                               + " assert7=" + Status(LastWindowBridgeOk) + "(window-bridge)"
                               + " assert8=" + Status(LastCameraWheelOk) + "(camera-wheel)"
                               + " assert9=" + Status(LastColdStartOk) + "(cold-start-structure)"
+                              + " assert10=" + Status(LastSelectorDragOk) + "(selector-drag)"
                               + " selftest=" + (selfBroken == 0 ? "PASS" : "BROKEN"));
             Console.WriteLine(fail == 0 ? "RESULT: PASS" : "RESULT: FAIL (" + fail + " failing assertion(s))");
             return fail == 0 ? 0 : 1;
@@ -93,6 +98,7 @@ namespace Host
         static bool LastWindowBridgeOk;
         static bool LastCameraWheelOk;
         static bool LastColdStartOk;
+        static bool LastSelectorDragOk;
 
         // ---------------------------------------------------------------- self test
 
@@ -913,6 +919,112 @@ namespace Host
                     regions.SetValue(null, originalRegions);
                 }
                 LastCameraWheelOk = true;
+                return 0;
+            }
+            catch (Exception error)
+            {
+                Console.WriteLine("  [FAIL] " + error);
+                return 1;
+            }
+        }
+
+        static int CheckSelectorDrag()
+        {
+            Console.WriteLine("=== ASSERT 10 (hard): selector drag after a consumed release ===");
+            LastSelectorDragOk = false;
+            try
+            {
+                const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
+                Module game = Mods.Single(module => module.Name == "Assembly-CSharp");
+                void RequireCall(string owner, string method, string target)
+                {
+                    var handle = Meta.Methods(game, owner, method).Single();
+                    if (!Meta.TryBody(game, handle, out byte[] body, out _)
+                        || !Il.Decode(body, out _).Any(instruction => Il.IsCall(instruction)
+                            && Describe(game, instruction.Token) == target))
+                        throw new InvalidOperationException(owner + "::" + method + " no longer calls " + target);
+                }
+                RequireCall("RimWorld.MapInterface", "MapInterfaceOnGUI_BeforeMainTabs", "RimWorld.DragBox::DragBoxOnGUI");
+                RequireCall("RimWorld.Selector", "HandleMapClicks", "UnityEngine.Event::get_rawType");
+                Assembly mod = Assembly.LoadFrom(Mods.Single(module => module.Name == "WTIOUnifiedTouchFix").File);
+                var guard = mod.GetType("AgentTouchFix.TouchUiPatches", true)
+                    .GetMethod("BeforeMapGui_Prefix", flags).CreateDelegate<Action<RimWorld.MapInterface>>();
+                var settings = mod.GetType("AgentTouchFix.TouchFixSettingsMod", true).GetField("settings", flags);
+                var touch = Assembly.LoadFrom(Mods.Single(module => module.Name == "PortUI").File)
+                    .GetType("PortUI.LegacyMobileControls", true).GetField("touch", flags);
+                var map = (RimWorld.MapInterface)RuntimeHelpers.GetUninitializedObject(typeof(RimWorld.MapInterface));
+                map.selector = (RimWorld.Selector)RuntimeHelpers.GetUninitializedObject(typeof(RimWorld.Selector));
+                var anchor = new UnityEngine.Vector3(-1000f, 0f, 5000f);
+                var box = map.selector.dragBox = new RimWorld.DragBox { start = anchor };
+                var point = new GuiPoint(240, 300);
+                var originalEvent = GuiEvent.current;
+                object originalMode = touch.GetValue(null);
+                object originalSettings = settings.GetValue(null);
+
+                void Expect(string scenario, GuiEventType phase, bool active, int clicks = 0)
+                {
+                    var current = new GuiEvent { type = phase, rawType = phase, button = 0, clickCount = clicks };
+                    GuiEvent.current = current;
+                    bool held = GameInput.GetMouseButton(0);
+                    guard(map);
+                    if (!ReferenceEquals(map.selector.dragBox, box) || box.active != active || !box.start.Equals(anchor)
+                        || GameInput.GetMouseButton(0) != held || !ReferenceEquals(GuiEvent.current, current) || current.rawType != phase)
+                        throw new InvalidOperationException(scenario + ": active=" + box.active + ", held=" + held);
+                    Console.WriteLine("  [PASS] " + scenario);
+                }
+
+                try
+                {
+                    MouseInput.ResetAllInput();
+                    touch.SetValue(null, true);
+                    MouseInput.QueueMouseButton(0, true, point);
+                    MouseInput.QueueMouseButton(0, false, point);
+                    if (GameInput.GetMouseButton(0) || !GameInput.GetMouseButtonDown(0) || !GameInput.GetMouseButtonUp(0))
+                        throw new InvalidOperationException("Expected both edges of a same-frame tap");
+                    Expect("single down is untouched", GuiEventType.MouseDown, false, 1);
+                    box.active = true;
+                    Expect("layout before same-frame up", GuiEventType.Layout, true);
+                    Expect("raw up leaves selection to vanilla", GuiEventType.MouseUp, true);
+                    box.active = false;
+                    Expect("double click does not arm a box", GuiEventType.MouseDown, false, 2);
+
+                    MouseInput.BeginFrame();
+                    MouseInput.QueueMouseButton(0, true, point);
+                    box.active = true;
+                    MouseInput.BeginFrame();
+                    MouseInput.QueueMouseMove(new GuiPoint(-1, -1));
+                    Expect("held drag with off-screen cursor and distant anchor", GuiEventType.Repaint, true);
+                    MouseInput.BeginFrame();
+                    Expect("missing input up is not proof of release", GuiEventType.Repaint, true);
+                    MouseInput.QueueMouseButton(0, false, point);
+                    GuiEvent.current = new GuiEvent { type = GuiEventType.MouseUp, rawType = GuiEventType.MouseUp };
+                    GuiEvent.current.Use();
+                    if (GuiEvent.current.rawType != GuiEventType.Used || !GameInput.GetMouseButtonUp(0))
+                        throw new InvalidOperationException("Expected UI consumption to hide raw up but retain the input edge");
+                    guard(map);
+                    if (!box.active) throw new InvalidOperationException("Guard ran during UI input");
+                    Expect("release frame is left intact", GuiEventType.Repaint, true);
+                    MouseInput.BeginFrame();
+                    Expect("no cleanup in layout", GuiEventType.Layout, true);
+                    touch.SetValue(null, false);
+                    Expect("hardware mode preserves box", GuiEventType.Repaint, true);
+                    touch.SetValue(null, true);
+                    object disabled = Activator.CreateInstance(settings.FieldType);
+                    settings.FieldType.GetField("guardEnabled").SetValue(disabled, false);
+                    settings.SetValue(null, disabled);
+                    Expect("guard off reproduces stale box", GuiEventType.Repaint, true);
+                    settings.SetValue(null, originalSettings);
+                    Expect("idle touch repaint clears only the orphaned box", GuiEventType.Repaint, false);
+                    Expect("next repaint is idempotent", GuiEventType.Repaint, false);
+                }
+                finally
+                {
+                    GuiEvent.current = originalEvent;
+                    settings.SetValue(null, originalSettings);
+                    touch.SetValue(null, originalMode);
+                    MouseInput.ResetAllInput();
+                }
+                LastSelectorDragOk = true;
                 return 0;
             }
             catch (Exception error)

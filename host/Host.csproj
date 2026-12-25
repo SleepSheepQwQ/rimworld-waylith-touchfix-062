@@ -8,6 +8,9 @@
     <RootNamespace>Host</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(MSBuildThisFileDirectory)../dlls/0.0.62/Assembly-CSharp.dll</HintPath>
+    </Reference>
     <Reference Include="UnityStubs">
       <HintPath>$(MSBuildThisFileDirectory)../dlls/0.0.62/UnityStubs.dll</HintPath>
     </Reference>
