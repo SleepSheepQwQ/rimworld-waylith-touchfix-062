@@ -35,6 +35,8 @@ namespace AgentTouchFix
         private static bool _retryQueued;
         private static bool _enabled = true;
         private static bool _firstHitLogged;
+        private static PropertyInfo _touchInProgress;
+        private static PropertyInfo _pointerFromFinger;
 
         internal static bool Enabled
         {
@@ -102,8 +104,7 @@ namespace AgentTouchFix
                 int index = (int)button.GetValueOrDefault();
                 if (button.HasValue && (uint)index >= ButtonCount) return;
                 if (button == PointerButton.Left
-                    && __1.Kind != PointerKind.Mouse
-                    && __1.IsPrimary)
+                    && IsTouchInjectedPointer(in __1))
                     TouchSelectionHoldPatch.BridgePrimaryButton(__2);
                 if (__2)
                 {
@@ -119,6 +120,49 @@ namespace AgentTouchFix
                     ReleaseOwned(__instance, active, __1.Id, false);
             }
             catch (Exception error) { Refl.Err("windowrelease: button: " + error.Message); }
+        }
+
+        /// <summary>
+        /// Android Touch injects its semantic gesture as a GLFW mouse button, so the bridge
+        /// reports PointerKind.Mouse for both hardware and finger input.  The port's own
+        /// TouchInProgress/PointerFromFinger state is the only safe distinction available here.
+        /// </summary>
+        private static bool IsTouchInjectedPointer(in PointerEvent pointer)
+        {
+            if (!pointer.IsPrimary) return false;
+            if (pointer.Kind != PointerKind.Mouse) return true;
+
+            ResolveTouchProbe();
+            if (_touchInProgress == null) return false;
+            try
+            {
+                if (!(bool)_touchInProgress.GetValue(null)) return false;
+                if (_pointerFromFinger != null
+                    && !(bool)_pointerFromFinger.GetValue(null))
+                    return false;
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private static void ResolveTouchProbe()
+        {
+            if (_touchInProgress != null) return;
+            try
+            {
+                foreach (Assembly asm in GetAssemblies())
+                {
+                    Type type = asm.GetType("PortMobile.Touch", false)
+                        ?? asm.GetType("PortUI.Touch", false);
+                    if (type == null) continue;
+                    _touchInProgress = type.GetProperty("TouchInProgress",
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                    _pointerFromFinger = type.GetProperty("PointerFromFinger",
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                    if (_touchInProgress != null) return;
+                }
+            }
+            catch { }
         }
 
         internal static void OnPointerCanceledPostfix(object __instance, in PointerEvent __1)
