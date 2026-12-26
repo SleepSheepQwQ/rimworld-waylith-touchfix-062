@@ -101,6 +101,10 @@ namespace AgentTouchFix
                 PointerButton? button = __1.Button;
                 int index = (int)button.GetValueOrDefault();
                 if (button.HasValue && (uint)index >= ButtonCount) return;
+                if (button == PointerButton.Left
+                    && __1.Kind != PointerKind.Mouse
+                    && __1.IsPrimary)
+                    TouchSelectionHoldPatch.BridgePrimaryButton(__2);
                 if (__2)
                 {
                     if (!button.HasValue) return;

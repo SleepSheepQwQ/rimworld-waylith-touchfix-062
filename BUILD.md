@@ -84,6 +84,8 @@ Assertion 13 runs real enqueue and cancellation processing with a simulated acti
 
 Waylith 的 `WindowInputBridge` 会在触摸按下时立即注入左键 `MouseDown`，导致 RimWorld `Selector` 在触摸引擎确认手势前就建立 `DragBox`。1.33.8 暂不改变输入桥或硬件鼠标：触摸来源的初始 `MouseDown` 由选择器门控，只有收到 PortUI 的 `DragBegin`（长按后开始移动）才按原始起点建立框选。未长按的平移、点击、界面手势和双指起手不建立框选。CI 未覆盖 Android UI、并发输入或真机画面。
 
+补充：`WindowInputBridge` 的触摸左键按下先于 `MobileTouchInput.Enqueue(Cursor)`，因此选择器门控同时从桥接器 `OnButton` 记录主触摸按下；硬件鼠标和第二指不参与。没有这条早期记录，`Enqueue` 门控只能在错误的 `MouseDown` 之后才生效。
+
 ### EN 1338
 
 Waylith's `WindowInputBridge` injects a left `MouseDown` as soon as a touch is pressed, so RimWorld's `Selector` can arm `DragBox` before the gesture engine classifies the touch. 1.33.8 leaves the bridge and hardware mouse path unchanged: the selector gates the synthetic touch `MouseDown` and arms a box only after PortUI emits `DragBegin` (movement after the long-press threshold), using the original touch point. Short pans, taps, UI gestures and two-finger starts do not arm a box. CI does not cover Android UI, concurrent input or device pixels.

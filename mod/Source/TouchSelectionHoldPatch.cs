@@ -103,6 +103,35 @@ namespace AgentTouchFix
         }
 
         /// <summary>
+        /// WindowInputBridge raises the synthetic left MouseDown before PortUI publishes its
+        /// first Cursor signal.  The Enqueue-only latch therefore cannot protect the very first
+        /// Selector.HandleMapClicks call.  The bridge calls this from its OnButton prefix so the
+        /// selector sees a touch-owned press even when the semantic gesture signal is still queued.
+        ///
+        /// Only the primary non-mouse pointer is accepted.  Hardware mouse input and the second
+        /// finger of a pinch stay on the vanilla path.
+        /// </summary>
+        internal static void BridgePrimaryButton(bool down)
+        {
+            lock (Sync)
+            {
+                if (down)
+                {
+                    _touchActive = true;
+                    _armRequested = false;
+                    _clearRequested = false;
+                }
+                else
+                {
+                    // Let the real MouseUp finish an already armed box.  A later Up/Cancel
+                    // signal still clears the remaining semantic state.
+                    _touchActive = false;
+                    _armRequested = false;
+                }
+            }
+        }
+
+        /// <summary>
         /// Skip only the synthetic touch left-button down before a long-press drag
         /// has been confirmed. Mouse and non-left-button input remains vanilla.
         /// </summary>
