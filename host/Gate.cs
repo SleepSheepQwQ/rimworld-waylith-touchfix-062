@@ -68,6 +68,9 @@ namespace Host
             if (!processed) fail++;
             bool overflow = ToolFinishReplay.Run(modPath, portPath, overflow: true);
             if (!overflow) fail++;
+            // Investigation branch only. Run last: the fixture owns the remaining
+            // lifetime of this disposable CI process, not the user's game.
+            if (!BottomRegionProbe.Run(portPath)) fail++;
 
             if (forceFail)
             {
