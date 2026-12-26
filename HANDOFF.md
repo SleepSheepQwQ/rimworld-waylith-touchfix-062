@@ -1,6 +1,16 @@
-# AI 交接：WTIO 1.33.7（2026-12-25）
+# AI 交接：WTIO 1.33.8（2026-12-26）
 
-**从 `release/062` 继续，不是 `main`。** 目标为 RimWorld 1.7 / Waylith Android 0.0.62。当前是候选草稿，CI 已过，未安装、未做真机验收。后续直接更新本文件，交接只写中文。
+**从 `release/062` 继续，不是 `main`。** 目标为 RimWorld 1.7 / Waylith Android 0.0.62。1.33.8 是阶段候选，代码在 `stage/062-queue-overflow`，CI 已过，未安装、未做真机验收。后续直接更新本文件，交接只写中文。
+
+## 本阶段：未长按横滑不建立框选
+
+[代码 3ddd39f](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/commit/3ddd39fc65dc82bd426a02e1732feabd83e81470f) · [边界保护 dc6ddde](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/commit/dc6ddde84310f6b9c1fcc37ada8484d52730c233) · [CI 51914915172](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/actions/runs/51914915172)
+
+1. 远端反编译确认：`WindowInputBridge` 在触摸按下时立即注入左键 `MouseDown`；RimWorld `Selector.HandleMapClicks` 随即设置 `DragBox.active=true`。触摸引擎稍后才把未长按移动分类为 `Pan`，所以旧补丁只能在事后清除残留框选。
+2. `mod/Source/TouchSelectionHoldPatch.cs` 现在门控选择器的触摸 `MouseDown`。收到 `Cursor` 后先不建立框选，收到 PortUI `DragBegin` 才在 GUI 线程按原始触摸点建立 `DragBox`；`Pan`、点击、UI 手势和双指起手均不建立。硬件鼠标路径未改。
+3. `build-mod` 与 `host` 通过，现有断言 1–13 全部通过。宿主没有 Android UI、并发输入或真实画面，因此当前仍是 `unverified`，不是设备验收结论。
+
+真机复测必须区分：同一区域单指直接向上/下/左/右滑动均不出框；单指先按住超过长按时长再拖动可以框选；双指张开/捏合仍可缩放；硬件鼠标点按/拖动不变。未经明确同意不占前台、不强停、不换装。
 
 ## 本阶段：满队列改写抬手
 

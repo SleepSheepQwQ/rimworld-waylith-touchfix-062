@@ -12,7 +12,7 @@ Current build and verification record for the Waylith Android port (target 0.0.6
 | packageId | `sleepsheep.waylith.wtio` |
 | Project | `mod/AgentTouchFix.csproj` (legacy project filename) |
 | Assembly | `WTIOUnifiedTouchFix.dll` |
-| Version | `1.33.7` (candidate) |
+| Version | `1.33.8` (candidate) |
 | Target | RimWorld 1.7 / Waylith Android `0.0.62` (`com.ports1de.waylith`) |
 | License | MIT |
 
@@ -71,6 +71,26 @@ Assertion 13 runs real enqueue and cancellation processing with a simulated acti
 В 1.33.6 явная отмена уже отличалась от отпускания. При полной очереди игра заменяет `ToolEnd` единственной командой `ToolCancel`, но возвращает `true`. В 1.33.7 при включённом сбросе мод проверяет команду, не меняя очередь. Если осталось одно место, отпускание обрабатывается как обычно. По умолчанию защита включена, сброс выключен.
 
 Проверка 13 выполняет реальную постановку в очередь и обработку отмены с имитацией активной панели. Если `blockedTool` препятствует отмене, мод один раз вызывает `Cancel(false)` вместо `End()`. **Черновик; интерфейс Android и параллельный ввод не проверены.**
+
+## 1.33.8 — long-press-only touch selection
+
+[中文](#zh-1338) · [English](#en-1338) · [Русский](#ru-1338)
+
+**2026-12-26** · `stage/062-queue-overflow` · [3ddd39f](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/commit/3ddd39fc65dc82bd426a02e1732feabd83e81470f) · [dc6ddde](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/commit/dc6ddde84310f6b9c1fcc37ada8484d52730c233) · [CI 51914915172](https://github.com/SleepSheepQwQ/rimworld-waylith-touchfix-062/actions/runs/51914915172)
+
+`build-mod` PASS · `host` PASS · `assert1`–`assert13` PASS
+
+### ZH 1338
+
+Waylith 的 `WindowInputBridge` 会在触摸按下时立即注入左键 `MouseDown`，导致 RimWorld `Selector` 在触摸引擎确认手势前就建立 `DragBox`。1.33.8 暂不改变输入桥或硬件鼠标：触摸来源的初始 `MouseDown` 由选择器门控，只有收到 PortUI 的 `DragBegin`（长按后开始移动）才按原始起点建立框选。未长按的平移、点击、界面手势和双指起手不建立框选。CI 未覆盖 Android UI、并发输入或真机画面。
+
+### EN 1338
+
+Waylith's `WindowInputBridge` injects a left `MouseDown` as soon as a touch is pressed, so RimWorld's `Selector` can arm `DragBox` before the gesture engine classifies the touch. 1.33.8 leaves the bridge and hardware mouse path unchanged: the selector gates the synthetic touch `MouseDown` and arms a box only after PortUI emits `DragBegin` (movement after the long-press threshold), using the original touch point. Short pans, taps, UI gestures and two-finger starts do not arm a box. CI does not cover Android UI, concurrent input or device pixels.
+
+### RU 1338
+
+`WindowInputBridge` Waylith сразу создаёт левый `MouseDown` при касании, поэтому `Selector` RimWorld может включить `DragBox` до классификации жеста. В 1.33.8 мост ввода и аппаратная мышь не изменяются: селектор блокирует синтетический `MouseDown` касания и создаёт рамку только после `DragBegin` от PortUI (движение после порога долгого нажатия), используя исходную точку. Короткие панорамирования, нажатия, жесты интерфейса и начало жеста двумя пальцами рамку не создают. CI не проверяет Android UI, конкурентный ввод или пиксели устройства.
 
 ## 1.33.5 — live gesture switches
 
