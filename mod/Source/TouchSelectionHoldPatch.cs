@@ -66,7 +66,7 @@ namespace AgentTouchFix
                             break;
 
                         case TouchSignalKind.DragBegin:
-                            if (_touchActive)
+                            if (_touchActive && ToolPatches.CurTool == null)
                             {
                                 _armRequested = true;
                                 _clearRequested = false;
