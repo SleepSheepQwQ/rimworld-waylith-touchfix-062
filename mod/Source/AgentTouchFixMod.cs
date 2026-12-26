@@ -399,6 +399,11 @@ namespace AgentTouchFix
             Add("RimWorld.Selector.HandleMapClicks", () => Refl.M(Refl.TPrefer("Assembly-CSharp", "RimWorld.Selector"), "HandleMapClicks"),
                 MI(typeof(ToolPatches), "HandleMapClicks_Prefix"), null, -1, ref ok, ref skipped, ref failed);
 
+            Add("RimWorld.Selector.HandleMapClicks (touch long-press gate)",
+                () => Refl.M(Refl.TPrefer("Assembly-CSharp", "RimWorld.Selector"), "HandleMapClicks"),
+                MI(typeof(TouchSelectionHoldPatch), "HandleMapClicks_Prefix"), null,
+                -2, ref ok, ref skipped, ref failed);
+
             Add("RimWorld.MapInterface.MapInterfaceOnGUI_BeforeMainTabs",
                 () => Refl.M(typeof(RimWorld.MapInterface), nameof(RimWorld.MapInterface.MapInterfaceOnGUI_BeforeMainTabs)),
                 MI(typeof(TouchUiPatches), nameof(TouchUiPatches.BeforeMapGui_Prefix)), null, -1, ref ok, ref skipped, ref failed);
@@ -486,6 +491,11 @@ namespace AgentTouchFix
                 MI(typeof(ColdStartGestureGuard), nameof(ColdStartGestureGuard.Enqueue_Prefix)),
                 MI(typeof(ColdStartGestureGuard), nameof(ColdStartGestureGuard.Enqueue_Postfix)), -1, ref ok, ref skipped, ref failed);
 
+            Add("PortUI.MobileTouchInput.Enqueue (touch long-press selection)",
+                () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Enqueue"),
+                MI(typeof(TouchSelectionHoldPatch), "Enqueue_Prefix"), null,
+                -2, ref ok, ref skipped, ref failed);
+
             Add("Ports1de.TouchGestureEngine.Move",
                 () => Refl.M(Refl.TPrefer("PortUI", "Ports1de.TouchGestureEngine"), "Move"),
                 MI(typeof(ColdStartGestureGuard), "Move_Prefix"), null, -1, ref ok, ref skipped, ref failed);
@@ -496,9 +506,24 @@ namespace AgentTouchFix
                 () => UpSecondUpPatch.TargetMethod(),
                 MI(typeof(UpSecondUpPatch), "Prefix"), null, -1, ref ok, ref skipped, ref failed);
 
+            Add("Ports1de.TouchGestureEngine.Up (touch long-press selection)",
+                () => Refl.M(Refl.TPrefer("PortUI", "Ports1de.TouchGestureEngine"), "Up"),
+                null, MI(typeof(TouchSelectionHoldPatch), "Up_Postfix"),
+                -2, ref ok, ref skipped, ref failed);
+
             Add("Ports1de.TouchGestureEngine.SecondDown (seconddownidle)",
                 () => SecondDownIdlePatch.TargetMethod(),
                 MI(typeof(SecondDownIdlePatch), "Prefix"), null, -1, ref ok, ref skipped, ref failed);
+
+            Add("Ports1de.TouchGestureEngine.SecondDown (touch long-press selection)",
+                () => Refl.M(Refl.TPrefer("PortUI", "Ports1de.TouchGestureEngine"), "SecondDown"),
+                MI(typeof(TouchSelectionHoldPatch), "SecondDown_Prefix"), null,
+                -2, ref ok, ref skipped, ref failed);
+
+            Add("Ports1de.TouchGestureEngine.Cancel (touch long-press selection)",
+                () => Refl.M(Refl.TPrefer("PortUI", "Ports1de.TouchGestureEngine"), "Cancel"),
+                null, MI(typeof(TouchSelectionHoldPatch), "Cancel_Postfix"),
+                -2, ref ok, ref skipped, ref failed);
 
             Add("PortUI.MobileTouchInput.Process",
                 () => Refl.M(Refl.TPrefer("PortUI", "PortUI.MobileTouchInput"), "Process"),
